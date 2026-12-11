@@ -1,6 +1,6 @@
 # Capture approach: measured baseline and decision
 
-Issue #25. Status: **proposed**, waiting for the owner's choice. Measured 2026-12-11 on `main` 15e83a6.
+Issue #25. Status: **accepted** by the owner on 2026-12-11: option A below (browser MHTML in the extension; remove the server and the bypass paths, after a lossless export of existing snapshots; merge when CI and an independent review are enforced). Measured 2026-12-11 on `main` 15e83a6.
 
 ## How it was measured
 
@@ -41,6 +41,24 @@ Root causes, not symptoms:
 Screenshots: on the NOS article MHTML and SingleFile look the same as live; the current server shows unstyled HTML. On MDN, SingleFile matches live; MHTML loses the styling of web components (shadow DOM) and the "Try it" frame, but text, images and layout remain.
 
 MHTML was also checked from an MV3 extension: `chrome.pageCapture.saveAsMHTML` after a scroll pass gave the same bytes as CDP, including all three lazy images, and `chrome.downloads` saved it from the service worker. The file header carries the final URL after redirects, the title and the capture time. Chrome and Edge open `.mhtml` files offline with scripts disabled; Firefox and Safari do not open them.
+
+### MHTML on news sites
+
+Nine news articles, picked automatically as the first article link on a section page on 2026-12-11, captured as MHTML after a scroll pass and replayed with all network blocked: NOS, BBC, The Guardian, Ars Technica, NU.nl, RTL Nieuws, Tweakers, de Volkskrant, AP News. For NU.nl, RTL, Tweakers and de Volkskrant the DPG cookie consent page was accepted first, as a reader does once in their own browser; no paywall was touched.
+
+| Site | Article text, replay vs live | Images | Capture | File |
+|---|---|---|---|---|
+| NOS | identical | 9/9 | 12.4 s | 0.96 MB |
+| BBC | identical | 7/7 | 3.8 s | 0.38 MB |
+| The Guardian | identical | 6/6 | 3.1 s | 0.65 MB |
+| Ars Technica | identical | 15/15 | 4.5 s | 2.8 MB |
+| NU.nl | identical | 11/12, as live | 17.1 s | 3.8 MB |
+| RTL Nieuws | identical | 17/17 | 18.9 s | 4.3 MB |
+| Tweakers | identical | 5/5 | 4.1 s | 1.7 MB |
+| de Volkskrant | identical (the paywalled teaser, as live) | 5/6, as live | 12.3 s | 1.8 MB |
+| AP News | the bot check page "Even geduld...", as live (HTTP 403) | – | – | – |
+
+Capture time here includes loading the page and waiting for the network to settle; the capture itself is under a second. Side-by-side screenshots match live on all nine, with three differences: web fonts fall back to system fonts; icons drawn from an external SVG sprite (`<use href="sprite.svg#id">`, e.g. the Tweakers logo) are missing, because Chrome leaves the sprite file out; and overlays that were on screen (cookie or subscription dialogs) are saved as shown and cannot be closed in the snapshot, since nothing runs there. AP News and the Volkskrant paywall are unavailable content, not capture defects: the snapshot faithfully records what the browser received. The SVG gap can be closed in the extension by copying sprite symbols into the page before capture.
 
 Not run, judged on their documentation:
 
