@@ -8,8 +8,9 @@
     "scripting",
     "storage",
     "downloads",
+    "downloads.open",
+    "pageCapture",
     "tabs",
-    "offscreen",
     "contextMenus",
     "declarativeNetRequest"
   ],

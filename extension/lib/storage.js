@@ -134,3 +134,17 @@ export async function getAsset(key) {
     req.onerror = () => reject(req.error);
   });
 }
+
+/**
+ * List the asset keys stored for a snapshot.
+ * @param {string} snapshotId
+ * @returns {Promise<string[]>}
+ */
+export async function listAssetKeys(snapshotId) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('assets', 'readonly').objectStore('assets').getAllKeys();
+    req.onsuccess = () => resolve(req.result.filter(k => typeof k === 'string' && k.startsWith(snapshotId + '/')));
+    req.onerror = () => reject(req.error);
+  });
+}

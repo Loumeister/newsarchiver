@@ -1,6 +1,6 @@
 # newsarchive — Chrome Extension
 
-A Chrome extension that archives news articles as self-contained HTML snapshots with a single click. Works like [archive.is](https://archive.is), but runs entirely in your browser — no server needed.
+A Chrome extension that saves the page you are looking at as a single `.mhtml` file with one click, using Chrome's own page capture. It runs entirely in your browser — no server needed.
 
 ## Installation
 
@@ -13,32 +13,24 @@ A Chrome extension that archives news articles as self-contained HTML snapshots 
 
 ## Usage
 
-### Archiving an article
+### Saving an article
 
-1. Navigate to the news article you want to archive
+1. Navigate to the news article you want to save
 2. Click the **newsarchive** icon in the toolbar
-3. Click **Archive this page**
-4. Wait 15–30 seconds while the extension captures the page, downloads all assets, and creates a self-contained snapshot
-5. When complete, the snapshot appears in the popup's list
+3. Click **Save snapshot**
+4. The extension scrolls through the page once (so lazy images load), asks Chrome to capture it, and saves it as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`
 
-### Viewing a snapshot
+The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved, and nothing is sent to any host other than the page itself.
 
-Click **View** on any snapshot in the popup. The archived article opens in a new tab with:
-- All images, fonts, and styles preserved
-- Scripts and trackers removed
-- A toolbar showing the source URL and archive timestamp
+### Opening a snapshot
 
-### Downloading a snapshot
+The popup lists your 20 newest snapshots. **Open** opens the file in your default `.mhtml` viewer (Chrome and Edge open it offline, with scripts disabled); **Show in folder** reveals it on disk. The files survive uninstalling the extension and can be backed up like any other file.
 
-Click **Download** to save the snapshot as a standalone `.html` file. This file is fully self-contained — all assets are embedded as data URIs, so it works in any browser without an internet connection.
+Known limits of Chrome's MHTML: web fonts fall back to system fonts, some web-component styling and external SVG sprites are lost, and Firefox and Safari cannot open the files.
 
-### Viewing the screenshot
+### Older snapshots stored in the extension
 
-Click **Screenshot** to see the viewport capture taken at archive time.
-
-### Deleting a snapshot
-
-Click **Delete** to permanently remove a snapshot and its associated assets from browser storage.
+Snapshots saved by earlier versions live in the extension's browser storage. If there are any, the popup shows "N older snapshots stored in the extension" with an **Export all** button. Export writes to `Downloads/newsarchive/legacy/`, per snapshot, `<id> <title>.html` (the stored HTML, unchanged), `<id> <title>-screenshot.png` and the fetched asset files in `<id>-assets/`, plus one `index.json` with every snapshot's metadata and file names. The popup reports every file that failed to download. Nothing is deleted, and the old viewer keeps working (**View** in the popup's list).
 
 ## Settings
 
@@ -46,7 +38,6 @@ Click **Settings** at the bottom of the popup (or right-click the extension icon
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Keep inline scripts | Off | Preserve inline JavaScript from the original page. **Warning:** enabling this may re-enable paywalls, trackers, or other unwanted behavior. |
 | Block ads & trackers | On | Drop known ad/tracker requests at the network level and hide ad slots on the page. Cleaner browsing and cleaner snapshots. |
 | Ad-block allowlist | _empty_ | Domains (one per line) where ad blocking is turned off, including their subdomains. |
 
@@ -88,58 +79,38 @@ MAIN-world scriptlet is excluded from the page entirely.
 
 ## How it works
 
-1. **Content script** is injected into the active tab. It dismisses paywall/cookie overlays by removing fixed-position elements matching common paywall selectors, then captures the fully-rendered DOM (`document.documentElement.outerHTML`).
-
-2. **Screenshot** is captured using Chrome's `captureVisibleTab` API (visible viewport).
-
-3. **Asset collection** — the captured HTML is parsed to find all external assets: stylesheets, images (including `srcset`), fonts, CSS `url()` references, and media elements.
-
-4. **Asset fetching** — each asset is downloaded, hashed with SHA-1 (via Web Crypto API), and stored in IndexedDB.
-
-5. **HTML rewriting** — the HTML is processed with DOMParser:
-   - All `<script>`, `<iframe>`, `<noscript>` tags are removed
-   - Tracking pixels and analytics scripts are stripped
-   - External CSS is fetched and inlined as `<style>` blocks
-   - All asset URLs are replaced with data URIs for self-containment
-   - An archive toolbar is injected at the top
-   - Archival metadata tags are added
-
-6. **Storage** — the rewritten HTML, screenshot, and metadata are saved to IndexedDB.
+**Save snapshot** runs a short script in the tab that scrolls through the page and back to where you were, then calls [`chrome.pageCapture.saveAsMHTML`](https://developer.chrome.com/docs/extensions/reference/api/pageCapture) and stores the result with `chrome.downloads`. The MHTML header holds the final URL, the title and the capture date.
 
 ## Paywalled articles
 
-If you have a subscription and are **already logged in** to a news site, the extension captures the full article content. This works because the content script reads the live DOM — which already includes the subscriber-only content rendered by the site's JavaScript — and then strips the paywall overlay.
-
-The extension does **not** bypass authentication or inject credentials. It simply captures what is already visible in your browser.
+If you have a subscription and are **already logged in**, the snapshot contains what your browser shows. The extension does **not** bypass authentication or inject credentials.
 
 ## Limitations
 
-- **Viewport screenshot only** — the screenshot captures only the visible portion of the page, not the full scrollable content
-- **Large snapshots** — pages with many high-resolution images may produce large snapshot files (10+ MB) because assets are embedded as data URIs
-- **SPA content** — single-page applications that load content lazily may not have all content captured; only what was rendered at capture time is archived
-- **Service worker timeouts** — pages with hundreds of assets may cause the service worker to time out on slower connections
-- **No full-page scroll capture** — unlike the Node.js version which uses Playwright for full-page screenshots, the extension only captures the visible viewport
+- **Chromium only** — Chrome and Edge open `.mhtml` files; Firefox and Safari do not
+- **Static replay** — scripts do not run in a saved snapshot, so overlays that were on screen (cookie or subscription dialogs) stay as saved
+- **Fonts and sprites** — see "Opening a snapshot" above
 
 ## Privacy
 
 This extension:
-- Does **not** send any data to external servers
+- Does **not** send any data to external servers: saving a snapshot contacts no host other than the page itself
 - Does **not** collect analytics or telemetry
-- Stores all data locally in your browser's IndexedDB
-- Only fetches assets from URLs found in the page you choose to archive
-- Requires `<all_urls>` host permission solely to download assets (images, CSS, fonts) from any domain
+- Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 
 ## Permissions explained
 
 | Permission | Why it's needed |
 |------------|----------------|
-| `activeTab` | Access the current tab's content when you click "Archive" |
-| `scripting` | Inject the content script that captures the page DOM |
-| `storage` | Store your settings (keep scripts toggle) |
-| `downloads` | Enable the "Download" button to save snapshots as HTML files |
-| `tabs` | Capture screenshots and get tab information |
-| `declarativeNetRequest` | Block ad/tracker requests and override headers for archival fetches |
-| `<all_urls>` | Fetch assets (images, CSS, fonts) from any domain for archiving |
+| `activeTab` | Access the current tab when you click "Save snapshot" |
+| `scripting` | Scroll the page before capture |
+| `pageCapture` | Capture the page as MHTML |
+| `downloads` | Save snapshots and exported files into Downloads/newsarchive |
+| `downloads.open` | The popup's **Open** button |
+| `storage` | Store your settings |
+| `tabs` | Read the tab's URL and title |
+| `declarativeNetRequest` | Block ad/tracker requests |
+| `<all_urls>` | Page access for the ad blocker and paywall features |
 
 ## Legal disclaimer
 

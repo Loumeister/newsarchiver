@@ -1,0 +1,233 @@
+/**
+ * End-to-end test: Chromium with the unpacked extension saves a fixture page as
+ * MHTML, and the saved file replays completely offline. Run with `npm run test:e2e`.
+ * Set CHROMIUM_EXECUTABLE to use a specific Chromium / Chrome for Testing binary.
+ */
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { chromium } = require('playwright');
+
+const EXTENSION = path.resolve(__dirname, '../../extension');
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+// Uncompressed 24-bit BMP of random pixels: a valid image of ~8.4 MB that cannot shrink.
+function bigBmp(w = 2000, h = 1400) {
+  const header = Buffer.alloc(54);
+  header.write('BM');
+  header.writeUInt32LE(54 + w * h * 3, 2);
+  header.writeUInt32LE(54, 10);
+  header.writeUInt32LE(40, 14);
+  header.writeInt32LE(w, 18);
+  header.writeInt32LE(h, 22);
+  header.writeUInt16LE(1, 26);
+  header.writeUInt16LE(24, 28);
+  return Buffer.concat([header, crypto.randomBytes(w * h * 3)]);
+}
+
+const BIG = bigBmp();
+const TITLE = 'Fixture: "Article" / <test>?';
+
+const routes = {
+  '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
+<link rel="stylesheet" href="/css/style.css"></head><body>
+<h1>Fixture headline</h1><p class="imported">Article body text.</p>
+<img id="img" src="/img.png" width="100" height="100">
+<div id="bg"></div>
+<div style="height:6000px"></div>
+<img id="lazy" loading="lazy" src="/lazy.png" width="100" height="100">
+</body></html>`],
+  // Relative url() and @import resolve against the stylesheet, not the page.
+  '/css/style.css': ['text/css', '@import url("imported.css"); #bg { height: 50px; background: url("bg.png"); }'],
+  '/css/imported.css': ['text/css', '.imported { color: rgb(1, 2, 3); }'],
+  '/img.png': ['image/png', PNG],
+  '/css/bg.png': ['image/png', PNG],
+  '/lazy.png': ['image/png', PNG],
+  '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
+  '/big.bmp': ['image/bmp', BIG],
+};
+
+let server, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
+
+beforeAll(async () => {
+  hits = [];
+  server = http.createServer((req, res) => {
+    hits.push(req.url);
+    const hit = routes[req.url];
+    if (!hit) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'content-type': hit[0] }).end(hit[1]);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  // Point Chrome's download directory at a temp dir through its profile.
+  downloadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'newsarchive-dl-'));
+  userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'newsarchive-profile-'));
+  fs.mkdirSync(path.join(userDataDir, 'Default'));
+  fs.writeFileSync(
+    path.join(userDataDir, 'Default', 'Preferences'),
+    JSON.stringify({ download: { default_directory: downloadsDir, prompt_for_download: false } })
+  );
+
+  context = await chromium.launchPersistentContext(userDataDir, {
+    headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+  });
+  // Playwright renames downloads to GUIDs; hand them back to Chrome so chrome.downloads
+  // keeps the extension's file names and our profile's download directory.
+  const page = context.pages()[0] || await context.newPage();
+  await (await context.newCDPSession(page)).send('Browser.setDownloadBehavior', { behavior: 'default' });
+  worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  extensionId = new URL(worker.url()).host;
+});
+
+afterAll(async () => {
+  if (context) await context.close();
+  if (server) await new Promise(resolve => server.close(resolve));
+  fs.rmSync(downloadsDir, { recursive: true, force: true });
+  fs.rmSync(userDataDir, { recursive: true, force: true });
+  fs.rmSync(path.join(EXTENSION, '_metadata'), { recursive: true, force: true });
+});
+
+/** An extension page from which tests call chrome.* APIs like the popup does. */
+async function openExtensionPage() {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  return page;
+}
+
+/** Open `url`, then archive it through the same message the popup sends. */
+async function archive(url) {
+  const article = await context.newPage();
+  await article.goto(url, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  const response = await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
+  }, url);
+  await popup.close();
+  await article.close();
+  return response;
+}
+
+/** Open a saved file via file:// with every non-file request aborted. */
+async function replay(file, fn) {
+  const page = await context.newPage();
+  const blocked = [];
+  await page.route(u => !/^(file|data|blob|about):/.test(u.toString()), route => {
+    blocked.push(route.request().url());
+    return route.abort();
+  });
+  const hitsBefore = hits.length;
+  try {
+    await page.goto('file://' + file);
+    await fn(page);
+  } finally {
+    await page.close();
+  }
+  expect(blocked).toEqual([]);
+  expect(hits.length).toBe(hitsBefore);
+}
+
+test('saves an article as MHTML that replays offline with styles and images', async () => {
+  const response = await archive(`${base}/article`);
+  expect(response.error).toBeUndefined();
+  expect(response.success).toBe(true);
+  expect(path.basename(response.filename)).toMatch(/^\d{4}-\d{2}-\d{2} \d{4} Fixture Article test\.mhtml$/);
+  expect(path.basename(path.dirname(response.filename))).toBe('newsarchive');
+
+  const [item] = await worker.evaluate(id => chrome.downloads.search({ id }), response.downloadId);
+  expect(item.state).toBe('complete');
+  expect(item.filename).toBe(response.filename);
+
+  await replay(response.filename, async (page) => {
+    expect(await page.innerText('body')).toContain('Article body text.');
+    // The lazy image sits far below the fold and was loaded by the scroll pass.
+    await page.evaluate(() => document.getElementById('lazy').scrollIntoView());
+    const result = await page.evaluate(() => ({
+      img: document.getElementById('img').naturalWidth,
+      lazy: document.getElementById('lazy').naturalWidth,
+      imported: getComputedStyle(document.querySelector('.imported')).color,
+      bg: getComputedStyle(document.getElementById('bg')).backgroundImage,
+    }));
+    expect(result.img).toBe(1);
+    expect(result.lazy).toBe(1);
+    expect(result.imported).toBe('rgb(1, 2, 3)');
+    expect(result.bg).toContain('/css/bg.png');
+    const { frameTree } = await (await context.newCDPSession(page)).send('Page.getResourceTree');
+    const bg = frameTree.resources.find(r => r.url.endsWith('/css/bg.png'));
+    expect(bg).toMatchObject({ type: 'Image' });
+    expect(bg.failed).toBeFalsy();
+  });
+});
+
+test('saves a page with an image of at least 8 MB', async () => {
+  const response = await archive(`${base}/big`);
+  expect(response.error).toBeUndefined();
+  expect(response.success).toBe(true);
+  expect(fs.statSync(response.filename).size).toBeGreaterThan(8 * 1024 * 1024);
+
+  await replay(response.filename, async (page) => {
+    expect(await page.innerText('body')).toContain('Big page text');
+    await page.waitForFunction(() => document.getElementById('big').naturalWidth === 2000);
+  });
+});
+
+test('refuses pages that are not http(s)', async () => {
+  const popup = await openExtensionPage();
+  const response = await popup.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: chrome.runtime.getURL('popup/popup.html') });
+    return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
+  });
+  await popup.close();
+  expect(response.success).toBe(false);
+  expect(response.error).toMatch(/http\(s\)/);
+});
+
+test('exports legacy snapshots losslessly', async () => {
+  const id = crypto.randomBytes(3).toString('hex');
+  const html = '<!doctype html><html><body><p>Legacy ünïcode ✓</p><img src="data:image/png;base64,AAAA"></body></html>';
+  const screenshot = 'data:image/png;base64,' + PNG.toString('base64');
+
+  const popup = await openExtensionPage();
+  await popup.evaluate(async ({ id, html, screenshot, png }) => {
+    const storage = await import(chrome.runtime.getURL('lib/storage.js'));
+    await storage.saveSnapshot({
+      id, originalUrl: 'https://example.test/a', timestamp: '2026-01-02T03:04:05.000Z',
+      title: 'Legacy: title?', html, screenshot,
+    });
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+    await storage.saveAsset(`${id}/abc123.png`, new Blob([bytes], { type: 'image/png' }), 'image/png');
+  }, { id, html, screenshot, png: PNG.toString('base64') });
+
+  const response = await popup.evaluate(() => chrome.runtime.sendMessage({ action: 'exportLegacy' }));
+  expect(response.error).toBeUndefined();
+  expect(response.success).toBe(true);
+  expect(response.results.every(r => r.ok)).toBe(true);
+
+  const legacy = path.join(downloadsDir, 'newsarchive', 'legacy');
+  const index = JSON.parse(fs.readFileSync(path.join(legacy, 'index.json'), 'utf8'));
+  const entry = index.find(e => e.id === id);
+  expect(entry).toMatchObject({
+    originalUrl: 'https://example.test/a',
+    timestamp: '2026-01-02T03:04:05.000Z',
+    title: 'Legacy: title?',
+    html: `${id} Legacy title.html`,
+    screenshot: `${id} Legacy title-screenshot.png`,
+  });
+  expect(fs.readFileSync(path.join(legacy, entry.html))).toEqual(Buffer.from(html, 'utf8'));
+  expect(fs.readFileSync(path.join(legacy, entry.screenshot))).toEqual(PNG);
+  expect(entry.assets).toEqual([{ key: `${id}/abc123.png`, file: 'abc123.png' }]);
+  expect(fs.readFileSync(path.join(legacy, `${id}-assets`, 'abc123.png'))).toEqual(PNG);
+
+  // The popup offers the export while legacy snapshots exist.
+  await popup.reload();
+  expect(await popup.textContent('#legacy-text')).toBe('1 older snapshot stored in the extension');
+  await popup.close();
+});
