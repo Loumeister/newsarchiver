@@ -9,6 +9,7 @@ This guide walks you through every step needed to get the newsarchive Chrome ext
 newsarchive lets you save a copy of any web page (especially news articles) with a single click. The copy is one `.mhtml` file in your Downloads folder, with the images and styling included, and you can open it later without an internet connection.
 
 It also:
+- Offers a **Reader Mode** that shows the article text in a clean reading layout
 - Blocks known ad and tracker requests while you browse, so pages and saved copies are cleaner
 - Keeps working copies as ordinary files you can back up, move or delete yourself
 
@@ -135,6 +136,10 @@ By default, the extension might be hidden behind Chrome's puzzle-piece icon. To 
 
 Only normal web pages (`http` and `https`) can be saved, and not from an Incognito window.
 
+### Using Reader Mode
+
+Click the newsarchive icon and then **"Reader Mode"**. The article is shown in a clean reading layout; click **"Exit"** in its toolbar to go back.
+
 ### Opening a Saved Page
 
 1. Open the popup and find the page in the **"Saved Snapshots"** list (it shows the 20 newest)
@@ -215,9 +220,3 @@ This removes the extension and its settings. Your saved `.mhtml` files in `Downl
 - It does **not** track you or collect any analytics
 - It only saves a page when you click **"Save snapshot"**
 - Saved pages are files in your Downloads folder
-
----
-
-## Legal Note
-
-This tool is intended for **personal archival and research purposes only**. Using it to bypass paywalls may violate the terms of service of the website. You are responsible for how you use this tool.
