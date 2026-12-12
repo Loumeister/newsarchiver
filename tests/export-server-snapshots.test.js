@@ -122,5 +122,5 @@ test('sanitizeTitle keeps names short without splitting a character', () => {
   expect(sanitizeTitle('a/b: "c"?...')).toBe('a b c');
   const long = sanitizeTitle('😀'.repeat(100)); // 4 bytes each
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(150);
-  expect(long).toBe('😀'.repeat(38)); // deliberately wrong first: 150 / 4 = 37
+  expect(long).toBe('😀'.repeat(37)); // 150 bytes / 4
 });
