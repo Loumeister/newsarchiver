@@ -122,6 +122,7 @@ async function loadSnapshots() {
     const items = (await chrome.downloads.search({
       filenameRegex: '\\.mhtml$',
       exists: true,
+      state: 'complete',
       orderBy: ['-startTime'],
     })).filter(d => d.byExtensionId === chrome.runtime.id).slice(0, 20);
 

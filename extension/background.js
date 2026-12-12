@@ -462,7 +462,11 @@ async function reconcileAdBlock() {
 }
 
 // Reconcile on install/update and on browser startup.
-chrome.runtime.onInstalled.addListener(() => { reconcileAdBlock(); });
+chrome.runtime.onInstalled.addListener(() => {
+  reconcileAdBlock();
+  // Dynamic rule 1 was the removed Googlebot header override; drop one a crash may have left behind.
+  chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).catch(() => {});
+});
 chrome.runtime.onStartup.addListener(() => { reconcileAdBlock(); });
 
 // React to settings changes written by the options page.
