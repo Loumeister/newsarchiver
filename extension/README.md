@@ -24,7 +24,7 @@ The snapshot is exactly what your browser shows, logged in or not. Only `http(s)
 
 ### Reader Mode
 
-Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It only reads the page; **Exit** restores it. It changes no cookies or stored data.
+Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
 
 ### Opening a snapshot
 
@@ -107,6 +107,7 @@ This extension:
 
 | Permission | Why it's needed |
 |------------|----------------|
+| `activeTab` | Access to the current tab when you click the toolbar icon, also if you limited the extension's site access |
 | `scripting` | Scroll the page before capture, start Reader Mode, register the ad-block script |
 | `pageCapture` | Capture the page as MHTML |
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |

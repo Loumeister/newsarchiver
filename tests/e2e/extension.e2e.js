@@ -59,7 +59,7 @@ const routes = {
   '/big.bmp': ['image/bmp', BIG],
   '/reader': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Reader fixture</title></head><body>
 <nav>Site navigation</nav><h1>Reader headline</h1>
-<article><p>Reader article text.</p><p>Second paragraph.</p></article>
+<article><p>Reader article text.</p><p id="handler" onclick="window.ran = 1">Second paragraph.</p><script>window.ran = 0;</script></article>
 <footer>Site footer</footer></body></html>`],
 };
 
@@ -219,7 +219,7 @@ test('saves a page with an image of at least 8 MB', async () => {
 test('refuses pages that are not http(s)', async () => {
   const popup = await openExtensionPage();
   const response = await popup.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ url: chrome.runtime.getURL('popup/popup.html') });
+    const tab = await chrome.tabs.getCurrent(); // needs no tabs permission, unlike a query by URL
     return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
   });
   await popup.close();
@@ -318,6 +318,8 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   expect(text).toContain('Reader article text.');
   expect(text).not.toContain('Site navigation');
   expect(await page.isVisible('nav')).toBe(false); // the page behind the reader is hidden
+  // The copy carries none of the page's scripts or inline handlers.
+  expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
   expect(await state()).toEqual(before);
   await page.close();
 });

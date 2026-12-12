@@ -5,6 +5,7 @@
   "minimum_chrome_version": "111",
   "description": "Save web pages as MHTML files in your Downloads folder.",
   "permissions": [
+    "activeTab",
     "scripting",
     "storage",
     "downloads",

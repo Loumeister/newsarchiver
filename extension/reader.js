@@ -1,6 +1,6 @@
 /**
  * Reader Mode: shows the article text of the current page in a clean reading layout.
- * Injected by the popup's "Reader Mode" button. It only reads the page and adds an overlay.
+ * Injected by the popup's "Reader Mode" button. It copies the article, without scripts, into an overlay.
  */
 (() => {
   if (document.getElementById('reader-root')) return; // already active
@@ -82,7 +82,17 @@
 
     const bodyDiv = document.createElement('div');
     bodyDiv.className = 'reader-body';
-    bodyDiv.innerHTML = articleEl ? articleEl.innerHTML : '<p><em>Could not extract article body.</em></p>';
+    if (articleEl) {
+      // A copy of the article without scripts or inline handlers, so none of the page's code runs again.
+      const copy = articleEl.cloneNode(true);
+      copy.querySelectorAll('script').forEach(s => s.remove());
+      for (const el of [copy, ...copy.querySelectorAll('*')]) {
+        for (const { name } of [...el.attributes]) if (name.toLowerCase().startsWith('on')) el.removeAttribute(name);
+      }
+      bodyDiv.append(...copy.childNodes);
+    } else {
+      bodyDiv.innerHTML = '<p><em>Could not extract article body.</em></p>';
+    }
     root.appendChild(bodyDiv);
 
     // Toolbar with font size + theme + exit
@@ -128,14 +138,16 @@
     document.getElementById('reader-exit').addEventListener('click', () => {
       document.body.classList.remove('reader-active', 'reader-dark', 'reader-sepia');
       root.remove(); toolbar.remove(); progress.remove(); link.remove();
+      window.removeEventListener('scroll', onScroll);
     });
 
     // Reading progress bar
-    window.addEventListener('scroll', () => {
+    function onScroll() {
       const scrolled = window.scrollY;
       const total = document.documentElement.scrollHeight - window.innerHeight;
       progress.style.width = (total > 0 ? Math.round((scrolled / total) * 100) : 0) + '%';
-    }, { passive: true });
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
   }
 
 
