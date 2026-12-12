@@ -95,7 +95,7 @@ If you have a subscription and are **already logged in**, the snapshot contains 
 
 This extension:
 - Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load its own content (possibly from its own CDN), as if you had scrolled
-- Contacts archive.today mirrors only when you use **Bypass**
+- Contacts archive.today mirrors only through **Bypass**: the button, the context menu, or auto-bypass if you turned it on
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 
