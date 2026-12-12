@@ -1,12 +1,12 @@
 # Capture approach: measured baseline and decision
 
-Issue #25. Status: **accepted** by the owner on 2026-12-11: option A below (browser MHTML in the extension; remove the server and the bypass paths, after a lossless export of existing snapshots; merge when CI and an independent review are enforced). Measured 2026-12-11 on `main` 15e83a6.
+Issue #25. Status: **accepted** by the owner on 2026-12-11 (decision recorded in Loumeister/gumpserve-capabilities#56): option A below (browser MHTML in the extension; remove the server and the bypass paths, after a lossless export of existing snapshots; merge when CI and an independent review are enforced). Measured 2026-12-11 on `main` 15e83a6.
 
 ## How it was measured
 
 Corpus: four local fixtures (external CSS with `@font-face`, `@import` and a CSS background; `srcset` and `<picture>`; native, `data-src` and IntersectionObserver lazy loading; content fetched by JavaScript after load; a 302 redirect; an inline `onerror` handler and a `<script>` that only mark the page when they run at replay time) and three public pages (Wikipedia "Web archiving", MDN `<picture>`, a NOS article).
 
-Each approach captured each page, then the result was opened with **all network blocked** and measured in sandboxed Chrome 159: marker text present, images decoded, web fonts loaded, stylesheets, whether page JavaScript ran, and every request that tried to leave the snapshot. Viewport screenshots of live and replay were compared side by side. The server ran with a normal Chrome user agent and with `ENABLE_FALLBACK=false` and `CLEAR_METER_STATE=false`; the extension ran on local fixtures only, with Googlebot mode off, so no page URL went to a third party. Paywall code paths were not exercised.
+Each approach captured each page, then the result was opened with **all network blocked** and measured in sandboxed Chrome 159: marker text present, images decoded, web fonts loaded, stylesheets, whether page JavaScript ran, and every request that tried to leave the snapshot. Viewport screenshots of live and replay were compared side by side. The server ran with a normal Chrome user agent and with `ENABLE_FALLBACK=false` and `CLEAR_METER_STATE=false`; the extension ran on local fixtures only, with Googlebot mode off, so no page URL went to a third party. The meter reset and the fallback chain were off; the server's overlay dismissal and unlock CSS, which run on every capture, did run.
 
 ## Baseline: what works today
 
@@ -23,11 +23,11 @@ Each approach captured each page, then the result was opened with **all network 
 Root causes, not symptoms:
 
 1. **Assets are fetched a second time, outside the browser.** Both pipelines serialize the DOM and then download every URL again with `node-fetch` or `fetch()`. Resources that only the CSS references (fonts, `@import`, backgrounds) are never collected (`src/assets.js` `collectAssetUrls` reads HTML only), relative URLs inside stylesheets are resolved against the page instead of the stylesheet, the second fetch has no browser session, and on the server it becomes a request to any host the page names (SSRF).
-2. **The server's CSS inlining reads the wrong path.** `src/rewriter/css.js` joins `dataDir, '..', '/assets/…'`, which resolves to `<repo>/assets/…` instead of `<repo>/data/assets/…`; the read throws, the error is swallowed, and the `<link>` stays. The 151 unit tests pass because they mock the file system.
+2. **The server's CSS inlining reads the wrong path.** `src/rewriter/css.js` joins `dataDir, '..', '/assets/…'`, which resolves to `<repo>/assets/…` instead of `<repo>/data/assets/…`; the read throws, the error is swallowed, and the `<link>` stays. The 151 unit tests pass because the CSS inlining test supplies no matching asset, so it never reaches the file read.
 3. **Snapshots depend on the server.** Asset paths are root-relative (`/assets/<id>/…`) behind a `<base href="/snap/<id>/">`, so the downloaded file has no images and resolves styles against whatever origin opens it.
 4. **Untrusted HTML runs on the archive's origin.** Event handler attributes are kept, so an archived page runs JavaScript on `localhost:3000`, the origin that also serves `POST /archive` and `/snapshots`. Archived SVGs are served from the same origin. Playwright launches Chromium without its sandbox by default.
 5. **The content is altered on purpose.** Unlock and readability CSS is injected into every page (`color: #1a1a1a !important`; `display: none` on any class containing `fade`, `gradient` or `backdrop`), so even a perfect capture would not look like the page.
-6. **The extension's default does not capture what the user sees.** With `googlebotMode: true` (the default), Archive re-fetches the URL with a Googlebot user agent, then tries Google Cache (shut down in 2024), then fetches `archive.is/newest/<url>`, and only then reads the open tab (`extension/background.js` `handleArchive`). That sends every archived URL, including private ones, to a third party without asking, which #25 rules out. It was not run, for that reason; this is from the code.
+6. **The extension's default does not capture what the user sees.** With `googlebotMode: true` (the default), Archive re-fetches the URL with a Googlebot user agent, then tries Google Cache (shut down in 2024), then fetches `archive.is/newest/<url>`, and only then reads the open tab (`extension/background.js` `handleArchive`). Whenever the first fetch falls short, that sends the archived URL, including private ones, to a third party without asking, which #25 rules out. It was not run, for that reason; this is from the code.
 7. **Other server risks:** 6-hex-digit snapshot IDs collide (about 40 % chance after ~4,000 snapshots) and overwrite silently; every `POST /archive` starts a browser with no limit.
 
 ## Alternatives, measured the same way
@@ -75,7 +75,7 @@ Replace the custom pipeline with the browser's own capture:
 - Before the old storage goes, the popup offers a one-time export of snapshots already in IndexedDB, so nothing is lost.
 - Optional: a separate **Open on archive.today** action, clearly labelled as sending the URL to a third party, never automatic.
 
-Delete what this makes unnecessary: the server (`src/`, its tests, and the `playwright`, `express`, `cheerio`, `node-fetch`, `mime-types` and `dotenv` dependencies), the extension's custom asset/rewrite/storage/viewer/offscreen code, and the Googlebot, Google Cache and automatic archive.is paths. The ad blocker from #22 is independent and stays. The site handlers and paywall-unlock code (`src/sites`, `extension/rules.json`, the bypass actions in `content.js` and `background.js`) do stand in the way, because they spoof Googlebot and send URLs to third parties by default; removing them is proposed, as the owner's decision.
+Delete what this makes unnecessary: the server (`src/`, its tests, and the `playwright`, `express`, `cheerio`, `node-fetch`, `mime-types` and `dotenv` dependencies), the extension's custom asset/rewrite/storage/viewer/offscreen code, and the Googlebot, Google Cache and automatic archive.is paths. The ad blocker from #22 is independent and stays. The site handlers and paywall-unlock code (`src/sites`, `extension/rules.json`, the bypass actions in `content.js` and `background.js`) do stand in the way, because they spoof Googlebot and send URLs to third parties by default; the accepted option A removes them.
 
 Why this and not SingleFile: it is a few dozen lines on a browser API instead of a dependency, keeps the repository's ISC licence, and is two to three times faster. Its costs are system fonts instead of web fonts, partial loss of web-component styling, and Chromium-only replay. If those matter in practice, the capture call can be swapped for SingleFile behind the same button (AGPL-3.0 then applies to the extension).
 
@@ -84,5 +84,5 @@ Limits that remain: the snapshot is only as complete as the page at the moment o
 ## Proposed small PRs
 
 1. MHTML capture, saving and listing in the extension, the legacy export, and a fixture-based end-to-end test that runs without network.
-2. Remove the server and the custom pipeline; update README and setup guide.
-3. If chosen: remove the bypass paths; add the explicit archive.today action.
+2. Remove the server and the custom pipeline; update README and setup guide. Server snapshots already under `data/` stay on disk; the PR documents how to keep or export them.
+3. Remove the bypass paths and site handlers; optionally add the explicit archive.today action.
