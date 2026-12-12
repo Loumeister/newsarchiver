@@ -4,7 +4,7 @@
  * the rest is the paywall/reader/ad-block machinery.
  */
 
-import { sanitizeFilename, blobToDataUrl, saveFile } from './lib/files.js';
+import { sanitizeFilename, saveFile } from './lib/files.js';
 import { exportLegacy } from './lib/legacy-export.js';
 
 /**
@@ -488,14 +488,15 @@ async function scrollThroughPage() {
   scrollTo(scrollX, scrollY);
 }
 
-/** Capture the tab as an MHTML data URL. */
+/** Capture the tab as an MHTML Blob. */
 async function captureMhtml(tabId) {
   // Observed in Chrome 159: the first capture of a session sometimes returns a blob whose
   // temp file is already gone (reading it throws NotFoundError). Capturing again works.
   for (let attempt = 1; ; attempt++) {
     const blob = await chrome.pageCapture.saveAsMHTML({ tabId });
     try {
-      return await blobToDataUrl(blob);
+      // Copy it now, while the capture's temp file can still fail to read.
+      return new Blob([await blob.arrayBuffer()], { type: blob.type });
     } catch (err) {
       if (attempt === 3) throw err;
     }
@@ -515,13 +516,13 @@ async function handleArchive(tabId) {
   }
 
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
-  const dataUrl = await captureMhtml(tabId);
+  const mhtml = await captureMhtml(tabId);
 
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
   const title = sanitizeFilename(tab.title) || sanitizeFilename(new URL(tab.url).hostname);
 
-  const { id, filename } = await saveFile(dataUrl, `newsarchive/${stamp} ${title}.mhtml`);
+  const { id, filename } = await saveFile(mhtml, `newsarchive/${stamp} ${title}.mhtml`);
   return { downloadId: id, filename };
 }

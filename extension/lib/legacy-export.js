@@ -4,7 +4,7 @@
  */
 
 import { listSnapshots, listAssetKeys, getAsset } from './storage.js';
-import { sanitizeFilename, blobToDataUrl, saveFile } from './files.js';
+import { sanitizeFilename, saveFile } from './files.js';
 
 const DIR = 'newsarchive/legacy/';
 
@@ -20,20 +20,46 @@ function indexPath(name, filename) {
   return path.endsWith(`/${DIR}${dir}${base}`) ? dir + base : filename;
 }
 
+const dataUrlToBlob = url => {
+  const [, type, base64] = /^data:([^,]*);base64,(.*)$/s.exec(url);
+  return new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type });
+};
+
+/** Last export, for the popup: { state: 'running' | 'done' | 'failed', updatedAt, results, error? }. */
+export const EXPORT_KEY = 'legacyExport';
+
 /** @returns {Promise<{ file: string, ok: boolean, filename?: string, error?: string }[]>} */
 export async function exportLegacy() {
   const results = [];
+  // Overwritten after every file, so the popup can show progress and spot a stopped worker by `updatedAt`.
+  const report = (state, error) =>
+    chrome.storage.session.set({ [EXPORT_KEY]: { state, updatedAt: Date.now(), results, error } });
+  await report('running');
+  try {
+    await exportAll(results, report);
+  } catch (err) {
+    await report('failed', err.message);
+    throw err;
+  }
+  await report('done');
+  return results;
+}
 
-  // Saves one file; records the outcome and returns where to find it from index.json (or null).
-  async function put(name, getUrl) {
+async function exportAll(results, report) {
+  // Saves one file; records the outcome and returns where to find it from index.json:
+  // `file` relative to the legacy folder and `path` as Chrome reports it, so one of them resolves
+  // even if the user moves index.json or saved a file elsewhere.
+  async function put(name, getBlob) {
+    let found = { file: null, path: null };
     try {
-      const { filename } = await saveFile(await getUrl(), DIR + name);
+      const { filename } = await saveFile(await getBlob(), DIR + name);
       results.push({ file: name, ok: true, filename });
-      return indexPath(name, filename);
+      found = { file: indexPath(name, filename), path: filename };
     } catch (err) {
       results.push({ file: name, ok: false, error: err.message });
-      return null;
     }
+    await report('running');
+    return found;
   }
 
   const index = [];
@@ -41,17 +67,17 @@ export async function exportLegacy() {
     const base = `${s.id} ${sanitizeFilename(s.title) || 'untitled'}`;
     const entry = { id: s.id, originalUrl: s.originalUrl, timestamp: s.timestamp, title: s.title, assets: [] };
 
-    entry.html = await put(`${base}.html`, () => blobToDataUrl(new Blob([s.html], { type: 'text/html;charset=utf-8' })));
-    if (s.screenshot) entry.screenshot = await put(`${base}-screenshot.png`, () => s.screenshot);
+    entry.html = await put(`${base}.html`, () => new Blob([s.html], { type: 'text/html;charset=utf-8' }));
+    if (s.screenshot) entry.screenshot = await put(`${base}-screenshot.png`, () => dataUrlToBlob(s.screenshot));
 
     // Assets are exported too: the rewriter leaves some fetched assets (e.g. data-hi-res-src, source[data-src]) as links.
     for (const key of await listAssetKeys(s.id)) {
       const name = `${s.id}-assets/${sanitizeFilename(key.slice(s.id.length + 1))}`;
-      entry.assets.push({ key, file: await put(name, async () => blobToDataUrl((await getAsset(key)).blob)) });
+      entry.assets.push({ key, ...await put(name, async () => (await getAsset(key)).blob) });
     }
     index.push(entry);
   }
 
-  await put('index.json', () => blobToDataUrl(new Blob([JSON.stringify(index, null, 2)], { type: 'application/json' })));
-  return results;
+  await put('index.json', () => new Blob([JSON.stringify(index, null, 2)], { type: 'application/json' }));
+
 }

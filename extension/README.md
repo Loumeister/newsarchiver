@@ -20,11 +20,11 @@ A Chrome extension that saves the page you are looking at as a single `.mhtml` f
 3. Click **Save snapshot**
 4. The extension scrolls through the page once (so lazy images load), asks Chrome to capture it, and saves it as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`
 
-The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved, and nothing is sent to any host other than the page itself.
+The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. The extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
 
 ### Opening a snapshot
 
-The popup lists your 20 newest snapshots. **Open** opens the file in your default `.mhtml` viewer (Chrome and Edge open it offline, with scripts disabled); **Show in folder** reveals it on disk. The files survive uninstalling the extension and can be backed up like any other file.
+The popup lists the 20 newest snapshots this extension saved, wherever Chrome put them. **Open** opens the file in your default `.mhtml` viewer (Chrome and Edge open it offline, with scripts disabled); **Show in folder** reveals it on disk. The files survive uninstalling the extension and can be backed up like any other file.
 
 Known limits of Chrome's MHTML: web fonts fall back to system fonts, some web-component styling and external SVG sprites are lost, and Firefox and Safari cannot open the files.
 

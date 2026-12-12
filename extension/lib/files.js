@@ -1,6 +1,6 @@
 /**
  * Filename and download helpers shared by the snapshot and legacy-export paths.
- * Runs in the service worker, so no FileReader / URL.createObjectURL here (see saveFile).
+ * Runs in the service worker, so no URL.createObjectURL here (see saveFile).
  */
 
 /** Make a string safe as a file name on Windows, macOS and Linux (max `max` characters). */
@@ -14,62 +14,72 @@ export function sanitizeFilename(str, max = 80) {
   return [...clean].slice(0, max).join('').replace(/[. ]+$/, '');
 }
 
-/** Encode a Blob as a base64 data URL. */
-export async function blobToDataUrl(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  }
-  return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`;
-}
-
 // Chrome flags other downloads as dangerous and waits for the user, who is not there.
 const SAFE_DANGER = new Set([
   'safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe', 'asyncScanning', 'asyncLocalPasswordScanning',
 ]);
 
-/** Wait until download `id` is on disk. Rejects if it is interrupted or Chrome flags it as dangerous. */
+const STALL_MS = 60000;
+const POLL_MS = 5000;
+
+/**
+ * Wait until download `id` is on disk. Rejects if it is interrupted, flagged as dangerous
+ * or makes no progress for STALL_MS; the last two cancel it so the queue cannot block forever.
+ */
 function waitForDownload(id) {
   return new Promise((resolve, reject) => {
-    const settle = (state, error, danger) => {
-      if (danger && !SAFE_DANGER.has(danger)) {
-        chrome.downloads.cancel(id).catch(() => {});
-        reject(new Error(`Download blocked as dangerous: ${danger}`));
-      } else if (state === 'complete') resolve();
-      else if (state === 'interrupted') reject(new Error(`Download interrupted: ${error || 'unknown reason'}`));
-      else return;
+    let bytes = -1;
+    let progressAt = Date.now();
+    const finish = err => {
+      clearInterval(poll);
       chrome.downloads.onChanged.removeListener(onChanged);
+      if (err) reject(err); else resolve();
     };
-    const check = () => chrome.downloads.search({ id }).then(([d]) => d && settle(d.state, d.error, d.danger));
-    // A delta carries only the changed fields, so read the rest from the download itself.
+    const abort = err => { chrome.downloads.cancel(id).catch(() => {}); finish(err); };
+    const check = () => chrome.downloads.search({ id }).then(([d]) => {
+      if (!d) return;
+      if (d.danger && !SAFE_DANGER.has(d.danger)) abort(new Error(`Download blocked as dangerous: ${d.danger}`));
+      else if (d.state === 'complete') finish();
+      else if (d.state === 'interrupted') finish(new Error(`Download interrupted: ${d.error || 'unknown reason'}`));
+      else if (d.bytesReceived !== bytes) { bytes = d.bytesReceived; progressAt = Date.now(); }
+      else if (Date.now() - progressAt >= STALL_MS) abort(new Error('Download stalled'));
+    });
+    // Deltas carry only the changed fields (and never bytesReceived), so read the download itself.
     const onChanged = delta => { if (delta.id === id && (delta.state || delta.danger)) check(); };
     chrome.downloads.onChanged.addListener(onChanged);
+    const poll = setInterval(check, POLL_MS);
     check(); // the download may have settled before the listener was attached
   });
 }
 
+const CACHE = 'save-file';
 let queue = Promise.resolve();
 
 /**
- * Download a data URL to `filename` (relative to Downloads) and wait until it is on disk.
+ * Download `blob` to `filename` (relative to Downloads) and wait until it is on disk.
  * Chrome keeps a download's URL in its history and shows it to other extensions, so the content is
- * never the URL: an offscreen document turns it into a blob: URL (the service worker cannot) and
- * closing that document afterwards revokes the URL. Saves run one at a time, one document at a time.
- * shortcut: the data URL travels in a runtime message (64 MB limit), upgrade if pages grow past ~45 MB.
- * Rejects if the download is rejected, interrupted or flagged as dangerous.
+ * never the URL: the blob goes through the Cache API (no message size limit) to an offscreen
+ * document, which makes a blob: URL (the service worker cannot). Closing that document afterwards
+ * revokes the URL. Saves run one at a time.
+ * Rejects if the download is rejected, interrupted, flagged as dangerous or stalled.
+ * @param {Blob} blob
  * @returns {Promise<{ id: number, filename: string }>} filename is the final absolute path
  */
-export function saveFile(dataUrl, filename) {
+export function saveFile(blob, filename) {
   const run = queue.then(async () => {
-    await chrome.offscreen.closeDocument().catch(() => {}); // a leftover from a killed service worker
-    await chrome.offscreen.createDocument({
-      url: 'offscreen.html',
-      reasons: ['BLOBS'],
-      justification: 'Create a blob: URL so the saved content does not end up in the download history.',
-    });
+    const key = `https://cache.invalid/${crypto.randomUUID()}`; // the Cache API wants an http(s) key
+    await caches.delete(CACHE); // leftovers from a killed service worker
+    await chrome.offscreen.closeDocument().catch(() => {});
     try {
-      const res = await chrome.runtime.sendMessage({ target: 'offscreen', dataUrl });
+      // Without a type Chrome sniffs the MHTML as text and renames the download to .txt.
+      const headers = { 'content-type': blob.type || 'application/octet-stream' };
+      await (await caches.open(CACHE)).put(key, new Response(blob, { headers }));
+      await chrome.offscreen.createDocument({
+        url: 'offscreen.html',
+        reasons: ['BLOBS'],
+        justification: 'Create a blob: URL so the saved content does not end up in the download history.',
+      });
+      const res = await chrome.runtime.sendMessage({ target: 'offscreen', cache: CACHE, key });
       if (!res || res.error) throw new Error(`Could not prepare the download: ${res ? res.error : 'no response'}`);
       const id = await chrome.downloads.download({ url: res.url, filename, conflictAction: 'uniquify', saveAs: false });
       await waitForDownload(id);
@@ -77,6 +87,7 @@ export function saveFile(dataUrl, filename) {
       return { id, filename: d.filename };
     } finally {
       await chrome.offscreen.closeDocument().catch(() => {});
+      await caches.delete(CACHE);
     }
   });
   queue = run.catch(() => {});

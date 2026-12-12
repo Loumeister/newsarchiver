@@ -151,6 +151,12 @@ test('saves an article as MHTML that replays offline with styles and images', as
   expect(item.state).toBe('complete');
   expect(item.filename).toBe(response.filename);
   // Chrome keeps the download URL in its history and shows it to other extensions: it must not hold the page.
+  expect(item.byExtensionId).toBe(extensionId);
+  expect(await worker.evaluate(() => caches.keys())).toEqual([]); // the temporary copy is gone
+  const popup = await openExtensionPage(); // the popup lists the snapshot by file type and extension id, not by folder
+  await popup.waitForSelector('.snapshot-title');
+  expect(await popup.locator('.snapshot-title').allTextContents()).toContain('Fixture Article test');
+  await popup.close();
   for (const url of [item.url, item.finalUrl]) {
     expect(url).toMatch(/^blob:/);
     expect(url).not.toContain('Article body text');
@@ -236,16 +242,30 @@ test('exports legacy snapshots losslessly', async () => {
     originalUrl: 'https://example.test/a',
     timestamp: '2026-01-02T03:04:05.000Z',
     title: 'Legacy: title?',
-    html: `${id} Legacy title.html`,
-    screenshot: `${id} Legacy title-screenshot.png`,
+    html: { file: `${id} Legacy title.html`, path: path.join(legacy, `${id} Legacy title.html`) },
+    screenshot: { file: `${id} Legacy title-screenshot.png`, path: path.join(legacy, `${id} Legacy title-screenshot.png`) },
   });
-  expect(fs.readFileSync(path.join(legacy, entry.html))).toEqual(Buffer.from(html, 'utf8'));
-  expect(fs.readFileSync(path.join(legacy, entry.screenshot))).toEqual(PNG);
-  expect(entry.assets).toEqual([{ key: `${id}/abc123.png`, file: `${id}-assets/abc123.png` }]);
-  expect(fs.readFileSync(path.join(legacy, entry.assets[0].file))).toEqual(PNG);
+  expect(fs.readFileSync(path.join(legacy, entry.html.file))).toEqual(Buffer.from(html, 'utf8'));
+  expect(fs.readFileSync(entry.screenshot.path)).toEqual(PNG);
+  expect(entry.assets).toEqual([{
+    key: `${id}/abc123.png`,
+    file: `${id}-assets/abc123.png`,
+    path: path.join(legacy, `${id}-assets`, 'abc123.png'),
+  }]);
+  expect(fs.readFileSync(entry.assets[0].path)).toEqual(PNG);
 
-  // The popup offers the export while legacy snapshots exist.
+  // The popup offers the export while legacy snapshots exist, and shows the last export's result.
   await popup.reload();
   expect(await popup.textContent('#legacy-text')).toBe('1 older snapshot stored in the extension');
+  expect(await popup.textContent('#legacy-result')).toBe(`Exported ${response.results.length} of ${response.results.length} files to Downloads/newsarchive/legacy.`);
+
+  // A worker that stopped mid-export leaves a stale "running" record; a fresh one means still running.
+  const record = updatedAt => popup.evaluate(async (r) => { await chrome.storage.session.set({ legacyExport: r }); }, { state: 'running', updatedAt, results: [] });
+  await record(Date.now() - 10 * 60000);
+  expect(await popup.textContent('#legacy-result')).toContain('Export incomplete');
+  expect(await popup.isDisabled('#legacy-export')).toBe(false);
+  await record(Date.now());
+  expect(await popup.textContent('#legacy-result')).toContain('Exporting');
+  expect(await popup.isDisabled('#legacy-export')).toBe(true);
   await popup.close();
 });

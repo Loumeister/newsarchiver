@@ -1,4 +1,5 @@
 import { listSnapshots } from '../lib/storage.js';
+import { EXPORT_KEY } from '../lib/legacy-export.js';
 
 const archiveBtn      = document.getElementById('archive-btn');
 const bypassBtn       = document.getElementById('bypass-btn');
@@ -114,15 +115,15 @@ function showStatus(message, type) {
   statusEl.className = `status visible ${type}`;
 }
 
-// ── Saved snapshots: the newest 20 MHTML downloads ────────────────────────
+// ── Saved snapshots: the newest 20 MHTML files this extension downloaded ──
 async function loadSnapshots() {
   try {
-    const items = await chrome.downloads.search({
-      filenameRegex: '[/\\\\]newsarchive[/\\\\][^/\\\\]*\\.mhtml$',
+    // Not filtered by folder: with "Ask where to save each file" on, a snapshot can land anywhere.
+    const items = (await chrome.downloads.search({
+      filenameRegex: '\\.mhtml$',
       exists: true,
       orderBy: ['-startTime'],
-      limit: 20,
-    });
+    })).filter(d => d.byExtensionId === chrome.runtime.id).slice(0, 20);
 
     if (items.length === 0) {
       snapshotList.innerHTML = '<li class="empty">No snapshots yet. Save your first article above.</li>';
@@ -172,24 +173,36 @@ async function loadLegacy() {
   }));
 }
 
+// A running export outlives the popup, so show the last stored state (also when the worker stopped mid-export).
+const STALE_MS = 120000; // longer than a download may stall (see saveFile)
+function renderExport(rec) {
+  if (!rec) return;
+  const failed = rec.results.filter(r => !r.ok);
+  const running = rec.state === 'running' && Date.now() - rec.updatedAt < STALE_MS;
+  legacyExportBtn.disabled = running;
+  let text, type;
+  if (running) [text, type] = [`Exporting… ${rec.results.length} files so far.`, 'info'];
+  else if (rec.state === 'running') [text, type] = [`Export incomplete: it stopped after ${rec.results.length} files.`, 'error'];
+  else if (rec.state === 'failed') [text, type] = [`Export failed: ${rec.error}`, 'error'];
+  else [text, type] = [`Exported ${rec.results.length - failed.length} of ${rec.results.length} files to Downloads/newsarchive/legacy.`, failed.length ? 'error' : 'success'];
+  legacyResult.className = `status visible ${type}`;
+  legacyResult.innerHTML = esc(text) + failed.map(r => `<br>Failed: ${esc(r.file)} (${esc(r.error)})`).join('');
+}
+
 legacyExportBtn.addEventListener('click', async () => {
   legacyExportBtn.disabled = true;
-  legacyResult.textContent = 'Exporting… keep this window open.';
-  legacyResult.className = 'status visible info';
   try {
-    const response = await chrome.runtime.sendMessage({ action: 'exportLegacy' });
-    if (response.error) throw new Error(response.error);
-    const failed = response.results.filter(r => !r.ok);
-    legacyResult.className = `status visible ${failed.length ? 'error' : 'success'}`;
-    legacyResult.innerHTML = `Exported ${response.results.length - failed.length} of ${response.results.length} files to Downloads/newsarchive/legacy.` +
-      failed.map(r => `<br>Failed: ${esc(r.file)} (${esc(r.error)})`).join('');
+    // Progress and result arrive through chrome.storage.session (see renderExport).
+    await chrome.runtime.sendMessage({ action: 'exportLegacy' });
   } catch (err) {
     legacyResult.className = 'status visible error';
     legacyResult.textContent = `Export failed: ${err.message}`;
-  } finally {
-    legacyExportBtn.disabled = false;
   }
 });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes[EXPORT_KEY]) renderExport(changes[EXPORT_KEY].newValue);
+});
+chrome.storage.session.get(EXPORT_KEY).then(r => renderExport(r[EXPORT_KEY]));
 
 function esc(str) {
   if (!str) return '';
