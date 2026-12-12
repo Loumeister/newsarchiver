@@ -12,6 +12,14 @@ document.getElementById('options-link').addEventListener('click', (e) => {
   chrome.runtime.openOptionsPage();
 });
 
+// ── archive.is lookup: only on click; the address goes to a third party ──
+document.getElementById('archive-is-link').addEventListener('click', async (e) => {
+  e.preventDefault();
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!/^https?:/.test(tab?.url || '')) return showStatus('Only web pages can be looked up on archive.is.', 'error');
+  chrome.tabs.create({ url: 'https://archive.is/newest/' + tab.url.split('#')[0] });
+});
+
 // ── Reader Mode ───────────────────────────────────────────────────────────
 readerBtn.addEventListener('click', async () => {
   readerBtn.disabled = true;

@@ -192,7 +192,7 @@ h2 {
 }
 
 a {
-  color: #58a6ff;
+  color: #7c83ff;
   text-decoration: none;
 }
 
@@ -221,4 +221,18 @@ a:hover {
   list-style: none;
   max-height: 120px;
   overflow-y: auto;
+}
+
+.third-party {
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+
+.third-party a {
+  color: #7c83ff;
+}
+
+.third-party .hint {
+  display: block;
+  color: #8b949e;
 }
