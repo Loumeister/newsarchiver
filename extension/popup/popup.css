@@ -192,7 +192,7 @@ h2 {
 }
 
 a {
-  color: #7c83ff;
+  color: #58a6ff;
   text-decoration: none;
 }
 
@@ -226,10 +226,6 @@ a:hover {
 .third-party {
   font-size: 11px;
   margin-bottom: 8px;
-}
-
-.third-party a {
-  color: #7c83ff;
 }
 
 .third-party .hint {
