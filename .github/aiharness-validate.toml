@@ -1,0 +1,12 @@
+version = 1
+toolchains = ["node"]
+prefetch = "npm"
+timeout_minutes = 10
+
+[[step]]
+name = "install"
+run = "npm ci --offline --ignore-scripts --no-audit --no-fund"
+
+[[step]]
+name = "unit"
+run = "npm test"
