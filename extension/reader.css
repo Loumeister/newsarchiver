@@ -1,5 +1,5 @@
 /**
- * reader.css — Clean reader view for newsarchive PaywallVault
+ * reader.css — Clean reader view for newsarchive
  * Activated by adding .reader-active to <body>.
  * Uses CSS custom properties for user-customisable font size, width, theme.
  */
@@ -67,7 +67,7 @@ body.reader-active {
 }
 
 /* Hide everything on the page that isn't our reader UI */
-body.reader-active > *:not(#reader-root):not(#reader-toolbar) {
+body.reader-active > *:not(#reader-root):not(#reader-toolbar):not(#reader-progress) {
   display: none !important;
 }
 

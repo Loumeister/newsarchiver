@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "newsarchive",
   "version": "1.0.0",
-  "description": "Archive news articles as self-contained HTML snapshots — like archive.is, but in your browser.",
+  "minimum_chrome_version": "111",
+  "description": "Save web pages as MHTML files in your Downloads folder.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -11,23 +12,14 @@
     "downloads.open",
     "offscreen",
     "pageCapture",
-    "tabs",
-    "contextMenus",
     "declarativeNetRequest"
   ],
   "host_permissions": [
-    "<all_urls>",
-    "https://archive.today/*",
-    "https://archive.ph/*",
-    "https://archive.is/*",
-    "https://archive.fo/*",
-    "https://archive.li/*",
-    "https://archive.md/*",
-    "https://archive.vn/*"
+    "<all_urls>"
   ],
   "web_accessible_resources": [
     {
-      "resources": ["rules.json", "reader.css"],
+      "resources": ["reader.css"],
       "matches": ["<all_urls>"]
     }
   ],

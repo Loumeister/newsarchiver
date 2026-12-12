@@ -1,10 +1,10 @@
 # newsarchive
 
-A Chrome extension that saves news articles as single `.mhtml` files, plus a script to export snapshots made by the old local server.
+A Chrome extension that saves web pages as single `.mhtml` files, with a Reader Mode and an ad blocker, plus a script to export snapshots made by the old local server.
 
 ## Chrome Extension
 
-newsarchive is a Chrome extension that runs entirely in your browser. It also includes a built-in **ad & tracker blocker** (a static `declarativeNetRequest` ruleset plus `document_start` MAIN/ISOLATED content scripts, adapted from [medoxisto/ad-blocker-chrome-extension](https://github.com/medoxisto/ad-blocker-chrome-extension)) for cleaner browsing and cleaner snapshots. **Save snapshot** stores the page as a single `.mhtml` file via Chrome's own page capture, in `Downloads/newsarchive/` (open it from the popup or any Chromium browser; the extension itself contacts no other host; scrolling lets the page load what it would load if you scrolled). Snapshots from earlier versions can be exported from the popup (**Export all**) to `Downloads/newsarchive/legacy/`. See [extension/README.md](extension/README.md) for installation and usage instructions.
+newsarchive is a Chrome extension that runs entirely in your browser. It also includes a built-in **ad & tracker blocker** (a static `declarativeNetRequest` ruleset plus `document_start` MAIN/ISOLATED content scripts, adapted from [medoxisto/ad-blocker-chrome-extension](https://github.com/medoxisto/ad-blocker-chrome-extension)) for cleaner browsing and cleaner snapshots. **Reader Mode** shows the page's article text in a clean reading layout. **Save snapshot** stores the page as a single `.mhtml` file via Chrome's own page capture, in `Downloads/newsarchive/` (open it from the popup or any Chromium browser; the extension itself contacts no other host; scrolling lets the page load what it would load if you scrolled). Snapshots from earlier versions can be exported from the popup (**Export all**) to `Downloads/newsarchive/legacy/`. See [extension/README.md](extension/README.md) for installation and usage instructions.
 
 For a step-by-step installation guide see [CHROME_EXTENSION_SETUP_GUIDE.md](CHROME_EXTENSION_SETUP_GUIDE.md).
 
@@ -31,8 +31,3 @@ node scripts\export-server-snapshots.js
 - `index.json`: each snapshot's `meta.json`, the output file names, and `missingAssets` (assets the page referred to that were not stored; these references are left unchanged)
 
 It prints one line per snapshot and exits with an error if any snapshot could not be exported. No existing file under `data/` is changed (the default `outDir`, `data/export`, is new). A snapshot folder without `index.html` is only copied to `raw/` and listed in `index.json` as `rawOnly`.
-
-
-## Legal disclaimer
-
-**This tool is intended for personal archival and research purposes only.** Bypassing paywalls may violate the terms of service of the archived website and/or applicable laws in your jurisdiction. The user assumes all responsibility for how this tool is used. The authors of this software do not encourage or condone any unlawful use.

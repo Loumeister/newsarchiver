@@ -57,6 +57,10 @@ const routes = {
   '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
   '/big.bmp': ['image/bmp', BIG],
+  '/reader': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Reader fixture</title></head><body>
+<nav>Site navigation</nav><h1>Reader headline</h1>
+<article><p>Reader article text.</p><p id="handler" onclick="window.ran = 1">Second paragraph.</p><script>window.ran = 0;</script></article>
+<footer>Site footer</footer></body></html>`],
 };
 
 let server, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
@@ -215,7 +219,7 @@ test('saves a page with an image of at least 8 MB', async () => {
 test('refuses pages that are not http(s)', async () => {
   const popup = await openExtensionPage();
   const response = await popup.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ url: chrome.runtime.getURL('popup/popup.html') });
+    const tab = await chrome.tabs.getCurrent(); // needs no tabs permission, unlike a query by URL
     return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
   });
   await popup.close();
@@ -288,4 +292,56 @@ test('exports legacy snapshots losslessly', async () => {
   expect(fs.readFileSync(entry.screenshot.path)).toEqual(PNG);
   expect(JSON.parse(fs.readFileSync(path.join(legacy, 'index.json'), 'utf8'))).toEqual(index);
   await popup.close();
+});
+
+test('Reader Mode shows the article and changes no cookies or localStorage', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader`, { waitUntil: 'load' });
+  await page.evaluate(() => { document.cookie = 'seen=1; path=/'; localStorage.setItem('k', 'v'); });
+  const state = async () => ({
+    cookies: await context.cookies(base),
+    storage: await page.evaluate(() => JSON.stringify(localStorage)),
+  });
+  const before = await state();
+
+  // The same call the popup's Reader Mode button makes.
+  const popup = await openExtensionPage();
+  await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+  }, `${base}/reader`);
+  await popup.close();
+
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('Reader headline');
+  expect(text).toContain('Reader article text.');
+  expect(text).not.toContain('Site navigation');
+  expect(await page.isVisible('nav')).toBe(false); // the page behind the reader is hidden
+  // The copy carries none of the page's scripts or inline handlers.
+  expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
+  expect(await state()).toEqual(before);
+  await page.close();
+});
+
+test('the extension has no archive.* access and no bypass action, and saving contacts only the page origin', async () => {
+  const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
+  expect(manifest.host_permissions).toEqual(['<all_urls>']);
+  expect(JSON.stringify(manifest)).not.toMatch(/archive\.(is|ph|today|fo|li|md|vn)/);
+
+  const popup = await openExtensionPage();
+  const reply = await popup.evaluate(() =>
+    chrome.runtime.sendMessage({ action: 'bypass', tabId: 1 }).catch(() => undefined));
+  await popup.close();
+  expect(reply).toBeUndefined(); // no handler answers it; a live one would reply { success: false }
+
+  const requested = [];
+  const onRequest = r => requested.push(r.url());
+  context.on('request', onRequest);
+  try {
+    expect((await archive(`${base}/article`)).success).toBe(true);
+  } finally {
+    context.off('request', onRequest);
+  }
+  expect(requested.filter(u => !u.startsWith(base) && !/^(chrome-extension|data|blob|about):/.test(u))).toEqual([]);
 });

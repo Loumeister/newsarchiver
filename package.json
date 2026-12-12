@@ -1,7 +1,7 @@
 {
   "name": "newsarchiver",
   "version": "1.0.0",
-  "description": "A Chrome extension that saves pages as MHTML, plus a script to export snapshots from the old local server.",
+  "description": "A Chrome extension that saves pages as MHTML, with a Reader Mode and an ad blocker, plus a script to export snapshots from the old local server.",
   "scripts": {
     "export-server-snapshots": "node scripts/export-server-snapshots.js",
     "test": "jest",

@@ -22,6 +22,10 @@ A Chrome extension that saves the page you are looking at as a single `.mhtml` f
 
 The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. The extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
 
+### Reader Mode
+
+Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
+
 ### Opening a snapshot
 
 The popup lists the 20 newest snapshots this extension saved, wherever Chrome put them. **Open** opens the file in your default `.mhtml` viewer (Chrome and Edge open it offline, with scripts disabled); **Show in folder** reveals it on disk. The files survive uninstalling the extension and can be backed up like any other file.
@@ -81,9 +85,9 @@ MAIN-world scriptlet is excluded from the page entirely.
 
 **Save snapshot** runs a short script in the tab that scrolls through the page and back to where you were, then calls [`chrome.pageCapture.saveAsMHTML`](https://developer.chrome.com/docs/extensions/reference/api/pageCapture) and stores the result with `chrome.downloads`. The MHTML header holds the final URL, the title and the capture date.
 
-## Paywalled articles
+## Articles behind a login
 
-If you have a subscription and are **already logged in**, the snapshot contains what your browser shows. The extension does **not** bypass authentication or inject credentials.
+If you are **already logged in**, the snapshot contains what your browser shows. The extension does not touch authentication or credentials.
 
 ## Limitations
 
@@ -96,7 +100,6 @@ If you have a subscription and are **already logged in**, the snapshot contains 
 
 This extension:
 - Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
-- Contacts archive.today mirrors only through **Bypass**: the button, the context menu, or auto-bypass if you turned it on
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 
@@ -104,17 +107,12 @@ This extension:
 
 | Permission | Why it's needed |
 |------------|----------------|
-| `activeTab` | Access the current tab when you click "Save snapshot" |
-| `scripting` | Scroll the page before capture |
+| `activeTab` | Access to the current tab when you click the toolbar icon, also if you limited the extension's site access |
+| `scripting` | Scroll the page before capture, start Reader Mode, register the ad-block script |
 | `pageCapture` | Capture the page as MHTML |
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |
 | `downloads.open` | The popup's **Open** button |
 | `offscreen` | A hidden helper page that hands the saved file to Chrome as a `blob:` URL, so its content is not kept in the download history |
 | `storage` | Store your settings |
-| `tabs` | Read the tab's URL and title |
 | `declarativeNetRequest` | Block ad/tracker requests |
-| `<all_urls>` | Page access for the ad blocker and paywall features |
-
-## Legal disclaimer
-
-**This tool is intended for personal archival and research purposes only.** Bypassing paywalls may violate the terms of service of the archived website and/or applicable laws in your jurisdiction. The user assumes all responsibility for how this tool is used. The authors of this software do not encourage or condone any unlawful use.
+| `<all_urls>` | Page access for saving, Reader Mode and the ad blocker |
