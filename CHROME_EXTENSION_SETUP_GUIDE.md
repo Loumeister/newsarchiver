@@ -6,19 +6,19 @@ This guide walks you through every step needed to get the newsarchive Chrome ext
 
 ## What Does This Extension Do?
 
-newsarchive lets you save a complete copy of any web page (especially news articles) with a single click. The saved copy includes all images, fonts, and styling — and works even without an internet connection. Think of it as a personal version of archive.is that runs entirely in your browser.
+newsarchive lets you save a copy of any web page (especially news articles) with a single click. The copy is one `.mhtml` file in your Downloads folder, with the images and styling included, and you can open it later without an internet connection.
 
 It also:
-- Removes ads, trackers, and pop-ups from the saved copy
-- Strips away paywall overlays (if you're already logged in to the site)
-- Lets you download the saved article as a single `.html` file you can open anytime
+- Blocks known ad and tracker requests while you browse, so pages and saved copies are cleaner
+- Keeps working copies as ordinary files you can back up, move or delete yourself
 
 ---
 
 ## What You'll Need
 
-- **Google Chrome** browser (version 88 or newer — any recent version will work)
+- **Google Chrome** browser (version 111 or newer)
 - An internet connection (just for the initial download)
+- **Chrome or Edge** to open saved copies (Firefox and Safari cannot open `.mhtml` files)
 
 That's it. No other software, accounts, or technical setup is needed.
 
@@ -125,43 +125,35 @@ By default, the extension might be hidden behind Chrome's puzzle-piece icon. To 
 
 ## How to Use the Extension
 
-### Archiving an Article
+### Saving a Page
 
 1. Go to the web page you want to save
 2. Click the **newsarchive icon** in your toolbar
-3. A small popup window will appear
-4. Click the **"Archive this page"** button
-5. Wait 15–30 seconds — the extension is downloading and processing the page
-6. When it's done, you'll see a success message and the saved article will appear in the list below
+3. Click the **"Save snapshot"** button
+4. Wait a few seconds. The extension scrolls through the page once so that images load, then saves it
+5. The file appears in your Downloads folder as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`, and in the **"Saved Snapshots"** list in the popup
 
-### Viewing a Saved Article
+Only normal web pages (`http` and `https`) can be saved, and not from an Incognito window.
 
-1. Click the newsarchive icon to open the popup
-2. Find the article you want to view in the **"Saved Snapshots"** list
-3. Click the **"View"** button next to it
-4. The saved article will open in a new tab with a toolbar at the top showing when it was archived
+### Opening a Saved Page
 
-### Downloading a Saved Article
+1. Open the popup and find the page in the **"Saved Snapshots"** list (it shows the 20 newest)
+2. Click **"Open"** to open it in Chrome or Edge, or **"Show in folder"** to find the file on your computer
 
-1. Open the popup and find the article in the list
-2. Click the **"Download"** button
-3. Chrome will ask you where to save the file
-4. The file is saved as a single `.html` file that you can open in any browser, on any computer, even without an internet connection
+You can also open the `.mhtml` file by dragging it into a Chrome or Edge window. The files stay on your computer if you remove the extension.
 
-### Viewing the Screenshot
+### Exporting Older Snapshots
 
-1. Click the **"Screenshot"** button next to any saved article
-2. A screenshot of the page (as it appeared when you archived it) will open in a new tab
+Earlier versions of the extension stored snapshots inside the browser. If you have any, the popup shows "N older snapshots stored in the extension" with an **"Export all"** button.
 
-### Deleting a Saved Article
-
-1. Click the **"Delete"** button next to the article
-2. The article and all its associated data will be permanently removed from your browser
+1. Click **"Export all"**
+2. The files are written to `Downloads/newsarchive/legacy/`: one `.html` file and one screenshot per snapshot, the downloaded images and other files, and an `index.json` listing everything
+3. If some files fail, the popup lists them. Click **"Export all"** again to finish; it does not create copies. Nothing is deleted from the extension
 
 ### Accessing Settings
 
 1. Open the popup and click the **"Settings"** link at the bottom
-2. The only setting available is **"Keep inline scripts"** — leave this **OFF** (the default) unless you have a specific reason to turn it on. Turning it on may cause ads, trackers, or paywalls to reappear in your saved articles.
+2. **"Block ads & trackers"** is on by default. Add websites to the **allowlist** (one per line) to turn blocking off there. The other options on the page are described in `extension/README.md`
 
 ---
 
@@ -176,16 +168,16 @@ Make sure you selected the `extension` folder inside the downloaded files — no
 ### The extension icon doesn't appear in the toolbar
 Click the **puzzle piece icon** (🧩) in the top-right area of Chrome and pin the extension (Step 6).
 
-### Archiving takes a very long time or fails
-- Pages with many images can take longer. Wait at least 30 seconds before assuming it failed.
-- If the page has hundreds of images, the process may time out. Try archiving a simpler page first to confirm the extension is working.
-- Make sure you have a stable internet connection — the extension needs to download all images and other resources from the page.
+### Saving fails or the page is missing images
+- Pages with many images can take a few seconds longer. Wait about 10 seconds before assuming it failed.
+- Only `http` and `https` pages can be saved, and not from an Incognito window.
+- Scroll the page yourself first if it loads content only when you reach it.
 
-### Saved articles are taking up a lot of space
-Articles with many images can be large (10 MB or more each). To free up space, delete articles you no longer need using the **Delete** button.
+### Saved pages are taking up a lot of space
+Pages with many images can be large (10 MB or more each). To free up space, delete the files in `Downloads/newsarchive` you no longer need.
 
 ### The saved article looks different from the original
-Some websites use advanced techniques that may not be fully captured. The extension does its best to preserve the appearance, but some elements (like interactive features, videos, or dynamically loaded content) may not be included.
+Some websites use advanced techniques that may not be fully captured. The extension does its best to preserve the appearance, but some elements (like interactive features, videos, or dynamically loaded content, and web fonts, which fall back to system fonts) may not be included.
 
 ### Chrome says "This extension may have been corrupted"
 This can happen if files were modified after loading. Re-download the ZIP file and repeat the process from Step 1.
@@ -213,16 +205,16 @@ If you ever want to uninstall the extension:
 3. Click the **"Remove"** button
 4. Confirm by clicking **"Remove"** in the popup dialog
 
-This will remove the extension and all of its saved data from your browser.
+This removes the extension and its settings. Your saved `.mhtml` files in `Downloads/newsarchive` stay where they are. Snapshots from earlier versions that you have not exported yet are removed with the extension, so click **"Export all"** first if you want to keep them.
 
 ---
 
 ## Privacy and Safety
 
-- This extension does **not** send your data anywhere — everything stays on your computer
+- When you save a page, the extension sends nothing to other services. Scrolling only lets the page load what it would load anyway
 - It does **not** track you or collect any analytics
-- It only accesses web pages when you explicitly click "Archive this page"
-- All saved articles are stored locally in your browser
+- It only saves a page when you click **"Save snapshot"**
+- Saved pages are files in your Downloads folder
 
 ---
 
