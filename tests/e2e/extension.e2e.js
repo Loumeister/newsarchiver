@@ -48,6 +48,8 @@ const routes = {
   '/img.png': ['image/png', PNG],
   '/css/bg.png': ['image/png', PNG],
   '/lazy.png': ['image/png', PNG],
+  // The title holds a ZWJ emoji sequence and `~`, which chrome.downloads rejects in file names.
+  '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
   '/big.bmp': ['image/bmp', BIG],
 };
@@ -148,6 +150,12 @@ test('saves an article as MHTML that replays offline with styles and images', as
   const [item] = await worker.evaluate(id => chrome.downloads.search({ id }), response.downloadId);
   expect(item.state).toBe('complete');
   expect(item.filename).toBe(response.filename);
+  // Chrome keeps the download URL in its history and shows it to other extensions: it must not hold the page.
+  for (const url of [item.url, item.finalUrl]) {
+    expect(url).toMatch(/^blob:/);
+    expect(url).not.toContain('Article body text');
+    expect(url.length).toBeLessThan(200);
+  }
 
   await replay(response.filename, async (page) => {
     expect(await page.innerText('body')).toContain('Article body text.');
@@ -168,6 +176,13 @@ test('saves an article as MHTML that replays offline with styles and images', as
     expect(bg).toMatchObject({ type: 'Image' });
     expect(bg.failed).toBeFalsy();
   });
+});
+
+test('saves a page whose title has ~ and invisible format characters', async () => {
+  const response = await archive(`${base}/emoji`);
+  expect(response.error).toBeUndefined();
+  expect(response.success).toBe(true);
+  expect(path.basename(response.filename)).toMatch(/^\d{4}-\d{2}-\d{2} \d{4} Family \u{1F468}\u{1F469}\u{1F467} news\.mhtml$/u);
 });
 
 test('saves a page with an image of at least 8 MB', async () => {
@@ -226,8 +241,8 @@ test('exports legacy snapshots losslessly', async () => {
   });
   expect(fs.readFileSync(path.join(legacy, entry.html))).toEqual(Buffer.from(html, 'utf8'));
   expect(fs.readFileSync(path.join(legacy, entry.screenshot))).toEqual(PNG);
-  expect(entry.assets).toEqual([{ key: `${id}/abc123.png`, file: 'abc123.png' }]);
-  expect(fs.readFileSync(path.join(legacy, `${id}-assets`, 'abc123.png'))).toEqual(PNG);
+  expect(entry.assets).toEqual([{ key: `${id}/abc123.png`, file: `${id}-assets/abc123.png` }]);
+  expect(fs.readFileSync(path.join(legacy, entry.assets[0].file))).toEqual(PNG);
 
   // The popup offers the export while legacy snapshots exist.
   await popup.reload();

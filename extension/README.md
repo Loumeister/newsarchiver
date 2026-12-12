@@ -94,7 +94,8 @@ If you have a subscription and are **already logged in**, the snapshot contains 
 ## Privacy
 
 This extension:
-- Does **not** send any data to external servers: saving a snapshot contacts no host other than the page itself
+- Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load its own content (possibly from its own CDN), as if you had scrolled
+- Contacts archive.today mirrors only when you use **Bypass**
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 
@@ -107,6 +108,7 @@ This extension:
 | `pageCapture` | Capture the page as MHTML |
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |
 | `downloads.open` | The popup's **Open** button |
+| `offscreen` | A hidden helper page that hands the saved file to Chrome as a `blob:` URL, so its content is not kept in the download history |
 | `storage` | Store your settings |
 | `tabs` | Read the tab's URL and title |
 | `declarativeNetRequest` | Block ad/tracker requests |

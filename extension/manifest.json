@@ -9,6 +9,7 @@
     "storage",
     "downloads",
     "downloads.open",
+    "offscreen",
     "pageCapture",
     "tabs",
     "contextMenus",

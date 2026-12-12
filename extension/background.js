@@ -503,7 +503,8 @@ async function captureMhtml(tabId) {
 }
 
 /**
- * Save the tab as MHTML in Downloads/newsarchive. Only the page itself is contacted.
+ * Save the tab as MHTML in Downloads/newsarchive. Nothing is sent to third-party services;
+ * scrolling only lets the page load its own content, as if the user had scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
