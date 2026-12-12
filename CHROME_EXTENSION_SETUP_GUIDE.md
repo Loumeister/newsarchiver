@@ -158,7 +158,7 @@ Earlier versions of the extension stored snapshots inside the browser. If you ha
 ### Accessing Settings
 
 1. Open the popup and click the **"Settings"** link at the bottom
-2. **"Block ads & trackers"** is on by default. Add websites to the **allowlist** (one per line) to turn blocking off there. The other options on the page are described in `extension/README.md`
+2. **"Block ads & trackers"** is on by default. Add websites to the **allowlist** (one per line) to turn blocking off there.
 
 ---
 

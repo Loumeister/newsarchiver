@@ -30,9 +30,6 @@
     return best;
   }
 
-  /**
-   * Inject reader.css and render a clean reading layout over the page.
-   */
   /** Inject reader.css and render a clean reading layout over the page. */
   function activateReaderMode() {
     const link = document.createElement('link');

@@ -317,6 +317,7 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   expect(text).toContain('Reader headline');
   expect(text).toContain('Reader article text.');
   expect(text).not.toContain('Site navigation');
+  expect(await page.isVisible('nav')).toBe(false); // the page behind the reader is hidden
   expect(await state()).toEqual(before);
   await page.close();
 });
@@ -330,7 +331,7 @@ test('the extension has no archive.* access and no bypass action, and saving con
   const reply = await popup.evaluate(() =>
     chrome.runtime.sendMessage({ action: 'bypass', tabId: 1 }).catch(() => undefined));
   await popup.close();
-  expect(reply && reply.success).toBeFalsy();
+  expect(reply).toBeUndefined(); // no handler answers it; a live one would reply { success: false }
 
   const requested = [];
   const onRequest = r => requested.push(r.url());

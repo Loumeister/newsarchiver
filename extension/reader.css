@@ -67,7 +67,7 @@ body.reader-active {
 }
 
 /* Hide everything on the page that isn't our reader UI */
-body.reader-active > *:not(#reader-root):not(#reader-toolbar) {
+body.reader-active > *:not(#reader-root):not(#reader-toolbar):not(#reader-progress) {
   display: none !important;
 }
 
