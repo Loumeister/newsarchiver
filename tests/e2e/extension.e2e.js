@@ -41,6 +41,10 @@ const routes = {
 <div id="bg"></div>
 <div style="height:6000px"></div>
 <img id="lazy" loading="lazy" src="/lazy.png" width="100" height="100">
+<div id="lazybg" style="height:100px"></div>
+<style>#lazybg.seen { background: url("/lazy-bg.png"); }</style>
+<script>new IntersectionObserver(([e], o) => { if (e.isIntersecting) { e.target.className = 'seen'; o.disconnect(); } })
+  .observe(document.getElementById('lazybg'));</script>
 </body></html>`],
   // Relative url() and @import resolve against the stylesheet, not the page.
   '/css/style.css': ['text/css', '@import url("imported.css"); #bg { height: 50px; background: url("bg.png"); }'],
@@ -48,6 +52,7 @@ const routes = {
   '/img.png': ['image/png', PNG],
   '/css/bg.png': ['image/png', PNG],
   '/lazy.png': ['image/png', PNG],
+  '/lazy-bg.png': ['image/png', PNG],
   // The title holds a ZWJ emoji sequence and `~`, which chrome.downloads rejects in file names.
   '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
@@ -62,8 +67,9 @@ beforeAll(async () => {
     hits.push(req.url);
     const hit = routes[req.url];
     if (!hit) { res.writeHead(404).end(); return; }
-    // A slow image CDN: the capture must wait for the lazy image the scroll triggers.
-    setTimeout(() => res.writeHead(200, { 'content-type': hit[0] }).end(hit[1]), req.url === '/lazy.png' ? 2000 : 0);
+    // A slow image CDN: the capture must wait for the lazy image and CSS background the scroll triggers.
+    const delay = { '/lazy.png': 2000, '/lazy-bg.png': 4000 }[req.url] || 0;
+    setTimeout(() => res.writeHead(200, { 'content-type': hit[0] }).end(hit[1]), delay);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -179,9 +185,11 @@ test('saves an article as MHTML that replays offline with styles and images', as
     expect(result.imported).toBe('rgb(1, 2, 3)');
     expect(result.bg).toContain('/css/bg.png');
     const { frameTree } = await (await context.newCDPSession(page)).send('Page.getResourceTree');
-    const bg = frameTree.resources.find(r => r.url.endsWith('/css/bg.png'));
-    expect(bg).toMatchObject({ type: 'Image' });
-    expect(bg.failed).toBeFalsy();
+    for (const file of ['/css/bg.png', '/lazy-bg.png']) {
+      const bg = frameTree.resources.find(r => r.url.endsWith(file));
+      expect(bg).toMatchObject({ type: 'Image' });
+      expect(bg.failed).toBeFalsy();
+    }
   });
 });
 
@@ -269,13 +277,15 @@ test('exports legacy snapshots losslessly', async () => {
   expect(await popup.textContent('#legacy-result')).toContain('Exporting');
   expect(await popup.isDisabled('#legacy-export')).toBe(true);
 
-  // Resuming an incomplete export reuses files it already wrote instead of writing copies.
-  const htmlName = `${id} Legacy title.html`;
-  await popup.evaluate(async (r) => { await chrome.storage.session.set({ legacyExport: r }); },
-    { state: 'running', updatedAt: 0, results: [{ file: htmlName, ok: true, filename: entry.html.path }] });
-  const resumed = await popup.evaluate(() => chrome.runtime.sendMessage({ action: 'exportLegacy' }));
-  expect(resumed.results.every(r => r.ok)).toBe(true);
-  expect(fs.existsSync(path.join(legacy, `${id} Legacy title (1).html`))).toBe(false);
-  expect(fs.existsSync(path.join(legacy, `${id} Legacy title-screenshot (1).png`))).toBe(true);
+  // Exporting again, e.g. after an incomplete attempt, rewrites the same files instead of adding copies,
+  // and restores one the user deleted in between.
+  fs.rmSync(entry.screenshot.path);
+  const before = fs.readdirSync(legacy).sort();
+  const again = await popup.evaluate(() => chrome.runtime.sendMessage({ action: 'exportLegacy' }));
+  expect(again.results.every(r => r.ok)).toBe(true);
+  expect(fs.readdirSync(legacy).sort()).toEqual([...before, `${id} Legacy title-screenshot.png`].sort());
+  expect(fs.readdirSync(path.join(legacy, `${id}-assets`))).toEqual(['abc123.png']);
+  expect(fs.readFileSync(entry.screenshot.path)).toEqual(PNG);
+  expect(JSON.parse(fs.readFileSync(path.join(legacy, 'index.json'), 'utf8'))).toEqual(index);
   await popup.close();
 });

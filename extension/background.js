@@ -483,14 +483,34 @@ chrome.storage.onChanged.addListener((changes, area) => {
 async function scrollThroughPage() {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const { scrollX, scrollY } = window;
+  // URLs the page has finished loading. The observer sees new ones even when the timing buffer is full.
+  // shortcut: a background that finished after the buffer filled (250 entries) and before this runs
+  // counts as pending, so the save waits out the 10 s cap; raise the buffer at document_start if that bites.
+  const loaded = new Set(performance.getEntriesByType('resource').map(e => e.name));
+  let lastResource = Date.now();
+  const observer = new PerformanceObserver(list => {
+    for (const e of list.getEntries()) loaded.add(e.name);
+    lastResource = Date.now();
+  });
+  observer.observe({ type: 'resource' });
   // shortcut: stops after 100 viewports so infinite feeds end; raise if long articles get cut off.
   for (let i = 0, y = 0; i < 100 && y < document.documentElement.scrollHeight; i++, y += innerHeight) {
     scrollTo(0, y);
     await sleep(150);
   }
   await sleep(500);
-  // The capture keeps only images that have arrived, so wait for the ones the scroll triggered.
-  for (const end = Date.now() + 10000; Date.now() < end && [...document.images].some(i => !i.complete);) await sleep(200);
+  // The capture keeps only images that have arrived, CSS backgrounds included, so wait (at most 10 s)
+  // for the ones the scroll triggered, and until no resource has finished for 1 s.
+  // A CSS background has no load state of its own: it has arrived once its URL has a timing entry.
+  // (Fetching it again to find out would not join the page's request; it sends a second one.)
+  const backgroundsPending = () => [...document.querySelectorAll('*')].some(el =>
+    el.getClientRects().length && // not rendered, so Chrome fetches nothing for it
+    [...getComputedStyle(el).backgroundImage.matchAll(/url\("(.*?)"\)/g)].some(([, url]) => /^https?:/.test(url) && !loaded.has(url)));
+  for (const end = Date.now() + 10000; Date.now() < end;) {
+    if (![...document.images].some(i => !i.complete) && !backgroundsPending() && Date.now() - lastResource >= 1000) break;
+    await sleep(200);
+  }
+  observer.disconnect();
   scrollTo(scrollX, scrollY);
 }
 

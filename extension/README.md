@@ -18,7 +18,7 @@ A Chrome extension that saves the page you are looking at as a single `.mhtml` f
 1. Navigate to the news article you want to save
 2. Click the **newsarchive** icon in the toolbar
 3. Click **Save snapshot**
-4. The extension scrolls through the page once (so lazy images load), asks Chrome to capture it, and saves it as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`
+4. The extension scrolls through the page once and waits (at most 10 s) for the images and CSS backgrounds that loads, asks Chrome to capture it, and saves it as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`
 
 The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. The extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
 
@@ -30,7 +30,7 @@ Known limits of Chrome's MHTML: web fonts fall back to system fonts, some web-co
 
 ### Older snapshots stored in the extension
 
-Snapshots saved by earlier versions live in the extension's browser storage. If there are any, the popup shows "N older snapshots stored in the extension" with an **Export all** button. Export writes to `Downloads/newsarchive/legacy/`, per snapshot, `<id> <title>.html` (the stored HTML, unchanged), `<id> <title>-screenshot.png` and the fetched asset files in `<id>-assets/`, plus one `index.json` with every snapshot's metadata and file names. The popup reports every file that failed to download. Nothing is deleted, and the old viewer keeps working (**View** in the popup's list).
+Snapshots saved by earlier versions live in the extension's browser storage. If there are any, the popup shows "N older snapshots stored in the extension" with an **Export all** button. Export writes to `Downloads/newsarchive/legacy/`, per snapshot, `<id> <title>.html` (the stored HTML, unchanged), `<id> <title>-screenshot.png` and the fetched asset files in `<id>-assets/`, plus one `index.json` with every snapshot's metadata and file names. The popup reports every file that failed to download; exporting again rewrites the same files, so a retry completes an incomplete export without copies. Nothing is deleted, and the old viewer keeps working (**View** in the popup's list).
 
 ## Settings
 

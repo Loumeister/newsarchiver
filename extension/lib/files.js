@@ -67,7 +67,7 @@ let queue = Promise.resolve();
  * @param {Blob} blob
  * @returns {Promise<{ id: number, filename: string }>} filename is the final absolute path
  */
-export function saveFile(blob, filename) {
+export function saveFile(blob, filename, conflictAction = 'uniquify') {
   const run = queue.then(async () => {
     const key = `https://cache.invalid/${crypto.randomUUID()}`; // the Cache API wants an http(s) key
     await caches.delete(CACHE); // leftovers from a killed service worker
@@ -83,11 +83,12 @@ export function saveFile(blob, filename) {
       });
       const res = await chrome.runtime.sendMessage({ target: 'offscreen', cache: CACHE, key });
       if (!res || res.error) throw new Error(`Could not prepare the download: ${res ? res.error : 'no response'}`);
-      const id = await chrome.downloads.download({ url: res.url, filename, conflictAction: 'uniquify', saveAs: false });
+      const id = await chrome.downloads.download({ url: res.url, filename, conflictAction, saveAs: false });
       await waitForDownload(id);
       const [d] = await chrome.downloads.search({ id });
-      // A history cleaner may have erased the finished entry; the file is on disk all the same.
-      return { id, filename: d ? d.filename : filename };
+      // A history cleaner erased the finished entry: the file is on disk, but Chrome may have renamed it.
+      if (!d) throw new Error('Download finished but left the download history, so where it was saved is unknown');
+      return { id, filename: d.filename };
     } finally {
       await chrome.offscreen.closeDocument().catch(() => {});
       await caches.delete(CACHE);
