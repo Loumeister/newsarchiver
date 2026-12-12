@@ -222,3 +222,13 @@ a:hover {
   max-height: 120px;
   overflow-y: auto;
 }
+
+.third-party {
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+
+.third-party .hint {
+  display: block;
+  color: #8b949e;
+}

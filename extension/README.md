@@ -99,7 +99,7 @@ If you are **already logged in**, the snapshot contains what your browser shows.
 ## Privacy
 
 This extension:
-- Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
+- Does **not** send any data to third-party services when you save a snapshot. Only **Look up on archive.is** in the popup sends the page's address to archive.is, and only when you click it. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 
