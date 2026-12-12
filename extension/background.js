@@ -504,8 +504,8 @@ async function captureMhtml(tabId) {
 }
 
 /**
- * Save the tab as MHTML in Downloads/newsarchive. Nothing is sent to third-party services;
- * scrolling only lets the page load its own content, as if the user had scrolled.
+ * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
+ * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
@@ -514,6 +514,8 @@ async function handleArchive(tabId) {
   if (!/^https?:\/\//i.test(tab.url || '')) {
     throw new Error('Only http(s) pages can be saved.');
   }
+  // The download would land in the regular profile's history and outlive the Incognito session.
+  if (tab.incognito) throw new Error('Saving from an Incognito window is not supported.');
 
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);

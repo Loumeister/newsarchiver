@@ -175,11 +175,14 @@ async function loadLegacy() {
 
 // A running export outlives the popup, so show the last stored state (also when the worker stopped mid-export).
 const STALE_MS = 120000; // longer than a download may stall (see saveFile)
+let exportTimer;
 function renderExport(rec) {
+  clearTimeout(exportTimer);
   if (!rec) return;
   const failed = rec.results.filter(r => !r.ok);
   const running = rec.state === 'running' && Date.now() - rec.updatedAt < STALE_MS;
   legacyExportBtn.disabled = running;
+  if (running) exportTimer = setTimeout(() => renderExport(rec), STALE_MS - (Date.now() - rec.updatedAt));
   let text, type;
   if (running) [text, type] = [`Exporting… ${rec.results.length} files so far.`, 'info'];
   else if (rec.state === 'running') [text, type] = [`Export incomplete: it stopped after ${rec.results.length} files.`, 'error'];

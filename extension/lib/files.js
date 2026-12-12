@@ -37,7 +37,7 @@ function waitForDownload(id) {
     };
     const abort = err => { chrome.downloads.cancel(id).catch(() => {}); finish(err); };
     const check = () => chrome.downloads.search({ id }).then(([d]) => {
-      if (!d) return;
+      if (!d) return abort(new Error('Download disappeared from the download history'));
       if (d.danger && !SAFE_DANGER.has(d.danger)) abort(new Error(`Download blocked as dangerous: ${d.danger}`));
       else if (d.state === 'complete') finish();
       else if (d.state === 'interrupted') finish(new Error(`Download interrupted: ${d.error || 'unknown reason'}`));

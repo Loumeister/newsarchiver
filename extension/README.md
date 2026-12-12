@@ -87,6 +87,7 @@ If you have a subscription and are **already logged in**, the snapshot contains 
 
 ## Limitations
 
+- **No Incognito** — saving from an Incognito window is refused, because the download would stay in the regular profile's history
 - **Chromium only** — Chrome and Edge open `.mhtml` files; Firefox and Safari do not
 - **Static replay** — scripts do not run in a saved snapshot, so overlays that were on screen (cookie or subscription dialogs) stay as saved
 - **Fonts and sprites** — see "Opening a snapshot" above
@@ -94,7 +95,7 @@ If you have a subscription and are **already logged in**, the snapshot contains 
 ## Privacy
 
 This extension:
-- Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load its own content (possibly from its own CDN), as if you had scrolled
+- Does **not** send any data to third-party services when you save a snapshot. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
 - Contacts archive.today mirrors only through **Bypass**: the button, the context menu, or auto-bypass if you turned it on
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
