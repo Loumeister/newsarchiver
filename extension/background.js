@@ -489,6 +489,8 @@ async function scrollThroughPage() {
     await sleep(150);
   }
   await sleep(500);
+  // The capture keeps only images that have arrived, so wait for the ones the scroll triggered.
+  for (const end = Date.now() + 10000; Date.now() < end && [...document.images].some(i => !i.complete);) await sleep(200);
   scrollTo(scrollX, scrollY);
 }
 

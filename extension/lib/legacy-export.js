@@ -31,12 +31,15 @@ export const EXPORT_KEY = 'legacyExport';
 /** @returns {Promise<{ file: string, ok: boolean, filename?: string, error?: string }[]>} */
 export async function exportLegacy() {
   const results = [];
+  // Resuming an export that did not finish: files it already wrote are reused, not written again.
+  const prev = (await chrome.storage.session.get(EXPORT_KEY))[EXPORT_KEY];
+  const written = new Map(prev && prev.state !== 'done' ? prev.results.filter(r => r.ok && r.file !== 'index.json').map(r => [r.file, r.filename]) : []);
   // Overwritten after every file, so the popup can show progress and spot a stopped worker by `updatedAt`.
   const report = (state, error) =>
     chrome.storage.session.set({ [EXPORT_KEY]: { state, updatedAt: Date.now(), results, error } });
   await report('running');
   try {
-    await exportAll(results, report);
+    await exportAll(results, report, written);
   } catch (err) {
     await report('failed', err.message);
     throw err;
@@ -45,14 +48,14 @@ export async function exportLegacy() {
   return results;
 }
 
-async function exportAll(results, report) {
+async function exportAll(results, report, written) {
   // Saves one file; records the outcome and returns where to find it from index.json:
   // `file` relative to the legacy folder and `path` as Chrome reports it, so one of them resolves
   // even if the user moves index.json or saved a file elsewhere.
   async function put(name, getBlob) {
     let found = { file: null, path: null };
     try {
-      const { filename } = await saveFile(await getBlob(), DIR + name);
+      const filename = written.get(name) || (await saveFile(await getBlob(), DIR + name)).filename;
       results.push({ file: name, ok: true, filename });
       found = { file: indexPath(name, filename), path: filename };
     } catch (err) {

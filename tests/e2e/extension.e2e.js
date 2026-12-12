@@ -62,7 +62,8 @@ beforeAll(async () => {
     hits.push(req.url);
     const hit = routes[req.url];
     if (!hit) { res.writeHead(404).end(); return; }
-    res.writeHead(200, { 'content-type': hit[0] }).end(hit[1]);
+    // A slow image CDN: the capture must wait for the lazy image the scroll triggers.
+    setTimeout(() => res.writeHead(200, { 'content-type': hit[0] }).end(hit[1]), req.url === '/lazy.png' ? 2000 : 0);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -267,5 +268,14 @@ test('exports legacy snapshots losslessly', async () => {
   await record(Date.now());
   expect(await popup.textContent('#legacy-result')).toContain('Exporting');
   expect(await popup.isDisabled('#legacy-export')).toBe(true);
+
+  // Resuming an incomplete export reuses files it already wrote instead of writing copies.
+  const htmlName = `${id} Legacy title.html`;
+  await popup.evaluate(async (r) => { await chrome.storage.session.set({ legacyExport: r }); },
+    { state: 'running', updatedAt: 0, results: [{ file: htmlName, ok: true, filename: entry.html.path }] });
+  const resumed = await popup.evaluate(() => chrome.runtime.sendMessage({ action: 'exportLegacy' }));
+  expect(resumed.results.every(r => r.ok)).toBe(true);
+  expect(fs.existsSync(path.join(legacy, `${id} Legacy title (1).html`))).toBe(false);
+  expect(fs.existsSync(path.join(legacy, `${id} Legacy title-screenshot (1).png`))).toBe(true);
   await popup.close();
 });

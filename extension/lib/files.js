@@ -17,6 +17,8 @@ export function sanitizeFilename(str, max = 80) {
 // Chrome flags other downloads as dangerous and waits for the user, who is not there.
 const SAFE_DANGER = new Set([
   'safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe', 'asyncScanning', 'asyncLocalPasswordScanning',
+  // Prompts to start a scan, not verdicts; if nobody answers, the stall timeout ends the wait.
+  'promptForScanning', 'promptForLocalPasswordScanning',
 ]);
 
 const STALL_MS = 60000;
@@ -84,7 +86,8 @@ export function saveFile(blob, filename) {
       const id = await chrome.downloads.download({ url: res.url, filename, conflictAction: 'uniquify', saveAs: false });
       await waitForDownload(id);
       const [d] = await chrome.downloads.search({ id });
-      return { id, filename: d.filename };
+      // A history cleaner may have erased the finished entry; the file is on disk all the same.
+      return { id, filename: d ? d.filename : filename };
     } finally {
       await chrome.offscreen.closeDocument().catch(() => {});
       await caches.delete(CACHE);
