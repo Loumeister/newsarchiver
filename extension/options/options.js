@@ -1,5 +1,3 @@
-const keepScriptsToggle = document.getElementById('keep-scripts');
-const googlebotModeToggle = document.getElementById('googlebot-mode');
 const autoBypassToggle = document.getElementById('auto-bypass');
 const savedMsg = document.getElementById('saved-msg');
 const customRulesArea = document.getElementById('custom-rules');
@@ -19,24 +17,14 @@ function showSaved(el) {
 
 // Load current settings
 chrome.storage.sync.get(
-  { keepScripts: false, googlebotMode: true, autoBypass: false, customRules: '[]' },
+  { autoBypass: false, customRules: '[]' },
   (settings) => {
-    keepScriptsToggle.checked = settings.keepScripts;
-    googlebotModeToggle.checked = settings.googlebotMode;
     autoBypassToggle.checked = settings.autoBypass;
     customRulesArea.value = settings.customRules || '[]';
   }
 );
 
 // Save on toggle change
-keepScriptsToggle.addEventListener('change', () => {
-  chrome.storage.sync.set({ keepScripts: keepScriptsToggle.checked }, () => showSaved(savedMsg));
-});
-
-googlebotModeToggle.addEventListener('change', () => {
-  chrome.storage.sync.set({ googlebotMode: googlebotModeToggle.checked }, () => showSaved(savedMsg));
-});
-
 autoBypassToggle.addEventListener('change', () => {
   chrome.storage.sync.set({ autoBypass: autoBypassToggle.checked }, () => showSaved(savedMsg));
 });

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "setup": "npx playwright install chromium",
-    "test": "jest"
+    "test": "jest",
+    "test:e2e": "jest --config jest.e2e.config.js --runInBand"
   },
   "repository": {
     "type": "git",
@@ -25,5 +26,11 @@
   },
   "devDependencies": {
     "jest": "^29.7.0"
+  },
+  "jest": {
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/tests/e2e/"
+    ]
   }
 }
