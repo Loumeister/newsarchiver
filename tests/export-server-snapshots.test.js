@@ -116,3 +116,11 @@ test('exits non-zero and names a snapshot that cannot be exported, still exporti
   // The snapshot that failed is still kept whole in raw/.
   expect(fs.readFileSync(path.join(out, 'raw', 'snapshots', 'bbbbbb', 'index.html'), 'utf8')).toBe('no head here');
 });
+
+test('sanitizeTitle keeps names short without splitting a character', () => {
+  const { sanitizeTitle } = require('../scripts/export-server-snapshots');
+  expect(sanitizeTitle('a/b: "c"?...')).toBe('a b c');
+  const long = sanitizeTitle('😀'.repeat(100)); // 4 bytes each
+  expect(Buffer.byteLength(long)).toBeLessThanOrEqual(150);
+  expect(long).toBe('😀'.repeat(38)); // deliberately wrong first: 150 / 4 = 37
+});
