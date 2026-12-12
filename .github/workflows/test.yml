@@ -1,4 +1,5 @@
-# Required check for merging into main: the unit tests (no network).
+# Required check for merging into main: unit tests (no network) and the
+# extension end-to-end test (Chromium against a local 127.0.0.1 fixture).
 name: Test
 
 on:
@@ -25,3 +26,5 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

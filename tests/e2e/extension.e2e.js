@@ -76,7 +76,10 @@ beforeAll(async () => {
 
   context = await chromium.launchPersistentContext(userDataDir, {
     headless: true,
-    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+    // The default headless shell cannot load extensions; the full Chromium build can.
+    ...(process.env.CHROMIUM_EXECUTABLE
+      ? { executablePath: process.env.CHROMIUM_EXECUTABLE }
+      : { channel: 'chromium' }),
     args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
   });
   // Playwright renames downloads to GUIDs; hand them back to Chrome so chrome.downloads
