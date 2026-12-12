@@ -14,12 +14,24 @@ const MIME = {
   css: 'text/css', js: 'text/javascript', json: 'application/json',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
   mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg',
+  apng: 'image/apng', jxl: 'image/jxl', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff',
+  eot: 'application/vnd.ms-fontobject', m4a: 'audio/mp4', mov: 'video/quicktime', qt: 'video/quicktime',
 };
 
+// File names stay under 255 bytes (Linux, macOS) with the id and '-screenshot.png' around the title.
+const TITLE_BYTES = 150;
+const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 function sanitizeTitle(title) {
-  return String(title || '')
+  const clean = String(title || '')
     .replace(/[\\/:*?"<>|~\u0000-\u001f\u007f]/g, ' ')
-    .replace(/\s+/g, ' ').trim().slice(0, 100).trim().replace(/[. ]+$/, '');
+    .replace(/\s+/g, ' ').trim();
+  let out = '';
+  for (const ch of clean) { // by code point, so a surrogate pair is never split
+    if (Buffer.byteLength(out + ch) > TITLE_BYTES) break;
+    out += ch;
+  }
+  return out.trim().replace(/[. ]+$/, '');
 }
 
 function readMeta(snapDir) {
@@ -38,35 +50,34 @@ function exportSnapshot(id, dataDir, outDir) {
   const { meta, warning } = readMeta(snapDir);
   const title = sanitizeTitle(meta && meta.title);
   const base = title ? `${id} ${title}` : id;
-  const missingAssets = new Set();
 
   let html = fs.readFileSync(path.join(snapDir, 'index.html'), 'utf8');
-  // The server wrote /assets/<id>/<sha1>.<ext>; stop at quotes, parens, whitespace, commas.
-  const ref = new RegExp(`/assets/${id}/([^\\s"'()<>,\\\\]+)`, 'g');
-  html = html.replace(ref, (match, rawName) => {
-    let name = rawName;
-    try { name = decodeURIComponent(rawName); } catch { /* use as written */ }
-    const file = path.join(assetDir, name);
-    if (path.dirname(file) !== assetDir || !fs.existsSync(file)) {
-      missingAssets.add(match);
-      return match;
-    }
+  // The server wrote /assets/<id>/<name> with <name> exactly as on disk, which can hold '(' or '%'
+  // (an extension taken from the URL), so replace the names that exist rather than parse references.
+  const names = fs.existsSync(assetDir)
+    ? fs.readdirSync(assetDir, { withFileTypes: true }).filter(d => d.isFile()).map(d => d.name)
+    : [];
+  for (const name of names.sort((a, b) => b.length - a.length)) {
+    const local = `/assets/${id}/${name}`;
+    if (!html.includes(local)) continue;
     const mime = MIME[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
-    return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
-  });
+    html = html.split(local).join(`data:${mime};base64,${fs.readFileSync(path.join(assetDir, name)).toString('base64')}`);
+  }
+  // What is left points at files the server never stored.
+  const missingAssets = [...new Set(html.match(new RegExp(`/assets/${escapeRegExp(id)}/[^\\s"'()<>,\\\\]+`, 'g')) || [])];
   html = html.split(`<base href="/snap/${id}/">`).join('');
   const csp = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'">`;
   if (!/<head(\s[^>]*)?>/i.test(html)) throw new Error('index.html has no <head>');
   html = html.replace(/<head(\s[^>]*)?>/i, (m) => m + csp);
 
-  fs.writeFileSync(path.join(outDir, `${base}.html`), html);
-  const entry = { id, meta, html: `${base}.html`, screenshot: null, missingAssets: [...missingAssets] };
+  const entry = { id, meta, html: `${base}.html`, screenshot: null, missingAssets };
   if (fs.existsSync(path.join(snapDir, 'screenshot.png'))) {
     entry.screenshot = `${base}-screenshot.png`;
     fs.copyFileSync(path.join(snapDir, 'screenshot.png'), path.join(outDir, entry.screenshot));
+    // The server's toolbar linked to its screenshot route; point it at the exported file.
+    html = html.split(`href="/snap/${id}/screenshot"`).join(`href="${encodeURIComponent(entry.screenshot)}"`);
   }
-  fs.cpSync(snapDir, path.join(outDir, 'raw', 'snapshots', id), { recursive: true });
-  if (fs.existsSync(assetDir)) fs.cpSync(assetDir, path.join(outDir, 'raw', 'assets', id), { recursive: true });
+  fs.writeFileSync(path.join(outDir, `${base}.html`), html);
   return { entry, warning };
 }
 
@@ -76,6 +87,10 @@ function main(argv) {
   const snapRoot = path.join(dataDir, 'snapshots');
   if (!fs.existsSync(snapRoot)) {
     console.error(`No snapshots directory at ${snapRoot}`);
+    return 1;
+  }
+  if (fs.existsSync(outDir) && !fs.statSync(outDir).isDirectory()) {
+    console.error(`Refusing to export: ${outDir} is a file, not a directory.`);
     return 1;
   }
   if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
@@ -88,8 +103,19 @@ function main(argv) {
   const entries = [];
   const failed = [];
   for (const id of ids) {
+    // The verbatim copy comes first, so a snapshot the conversion fails on is still kept whole.
+    try {
+      fs.cpSync(path.join(snapRoot, id), path.join(outDir, 'raw', 'snapshots', id), { recursive: true });
+      const assetDir = path.join(dataDir, 'assets', id);
+      if (fs.existsSync(assetDir)) fs.cpSync(assetDir, path.join(outDir, 'raw', 'assets', id), { recursive: true });
+    } catch (e) {
+      failed.push({ id, error: `raw copy: ${e.message}` });
+      entries.push({ id, error: `raw copy: ${e.message}` });
+      console.error(`${id}: FAILED: raw copy: ${e.message}`);
+      continue;
+    }
     if (!fs.existsSync(path.join(snapRoot, id, 'index.html'))) {
-      console.log(`${id}: skipped (no index.html)`);
+      console.log(`${id}: no index.html; copied to raw/ only`);
       continue;
     }
     try {

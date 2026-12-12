@@ -2,7 +2,6 @@
   "name": "newsarchiver",
   "version": "1.0.0",
   "description": "A Chrome extension that saves pages as MHTML, plus a script to export snapshots from the old local server.",
-  "main": "index.js",
   "scripts": {
     "export-server-snapshots": "node scripts/export-server-snapshots.js",
     "test": "jest",

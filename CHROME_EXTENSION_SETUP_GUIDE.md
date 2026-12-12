@@ -16,7 +16,7 @@ It also:
 
 ## What You'll Need
 
-- **Google Chrome** browser (version 88 or newer — any recent version will work)
+- **Google Chrome** browser (version 111 or newer)
 - An internet connection (just for the initial download)
 - **Chrome or Edge** to open saved copies (Firefox and Safari cannot open `.mhtml` files)
 
@@ -154,8 +154,6 @@ Earlier versions of the extension stored snapshots inside the browser. If you ha
 
 1. Open the popup and click the **"Settings"** link at the bottom
 2. **"Block ads & trackers"** is on by default. Add websites to the **allowlist** (one per line) to turn blocking off there. The other options on the page are described in `extension/README.md`
-
----
 
 ---
 

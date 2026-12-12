@@ -2,7 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { buildDataDir, ID, IMG, GONE, PNG } = require('./helpers/server-fixture');
+const { buildDataDir, ID, IMG, GONE, ODD, PNG } = require('./helpers/server-fixture');
 
 const SCRIPT = path.resolve(__dirname, '../scripts/export-server-snapshots.js');
 const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
@@ -59,14 +59,36 @@ test('exports html, screenshot, raw copy and index.json; leaves dataDir untouche
   expect(html).toContain('onerror="window.__ran=1"');
   expect(html).toMatch(/<head><meta http-equiv="Content-Security-Policy" content="script-src 'none'">/);
   expect(html).not.toContain(`/assets/${ID}/${IMG}`);
+  expect(html).toContain(`<img id="odd1" src="data:application/octet-stream;base64,${PNG.toString('base64')}">`);
+  expect(html).toContain(`<img id="odd2" src="data:application/octet-stream;base64,${PNG.toString('base64')}">`);
+  expect(html).toContain(`<a id="shot" href="${encodeURIComponent(a.screenshot)}">`);
 
   const bare = index.snapshots.find(s => s.id === 'ffffff');
   expect(bare).toMatchObject({ meta: null, html: 'ffffff.html', screenshot: null, missingAssets: [] });
   expect(index.snapshots.find(s => s.id === '000000')).toBeUndefined();
+  expect(fs.existsSync(path.join(out, 'raw', 'snapshots', '000000'))).toBe(true);
 
   expect(listing(path.join(out, 'raw', 'snapshots', ID))).toEqual(
     listing(path.join(data, 'snapshots', ID)).map(l => l.replace(data, out + '/raw')));
-  expect(listing(path.join(out, 'raw', 'assets', ID)).length).toBe(4);
+  expect(listing(path.join(out, 'raw', 'assets', ID)).length).toBe(6);
+});
+
+test('shortens a long title by bytes, so the file name fits', () => {
+  const meta = path.join(data, 'snapshots', ID, 'meta.json');
+  fs.writeFileSync(meta, JSON.stringify({ id: ID, title: '日本語のニュース記事'.repeat(30) }));
+  const out = path.join(tmp, 'out');
+  expect(run(data, out).status).toBe(0);
+  const { html, screenshot } = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8')).snapshots.find(s => s.id === ID);
+  expect(Buffer.byteLength(screenshot)).toBeLessThanOrEqual(255);
+  expect(fs.existsSync(path.join(out, html))).toBe(true);
+});
+
+test('refuses an outDir that is a file', () => {
+  const file = path.join(tmp, 'afile');
+  fs.writeFileSync(file, '');
+  const r = run(data, file);
+  expect(r.status).not.toBe(0);
+  expect(r.stderr).toMatch(/is a file/);
 });
 
 test('refuses an outDir that already holds an export', () => {
@@ -91,4 +113,6 @@ test('exits non-zero and names a snapshot that cannot be exported, still exporti
   expect(r.status).not.toBe(0);
   expect(r.stderr).toMatch(/bbbbbb.*no <head>/);
   expect(fs.readdirSync(out).some(f => f.startsWith(ID) && f.endsWith('.html'))).toBe(true);
+  // The snapshot that failed is still kept whole in raw/.
+  expect(fs.readFileSync(path.join(out, 'raw', 'snapshots', 'bbbbbb', 'index.html'), 'utf8')).toBe('no head here');
 });

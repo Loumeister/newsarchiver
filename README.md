@@ -25,7 +25,7 @@ node scripts\export-server-snapshots.js
 
 `dataDir` defaults to `./data` and `outDir` to `<dataDir>/export`. The script refuses an `outDir` that is not empty. It writes:
 
-- `<id> <title>.html`: the stored page as one file, with images and other assets embedded and scripts blocked
+- `<id> <title>.html` (`<id>.html` without a title): the stored page as one file, with images and other assets embedded and scripts blocked. The server never embedded the site's stylesheets, so the page shows without the site's styling; the fetched `.css` files are kept in `raw/assets/`, but which page referred to which file was never stored.
 - `<id> <title>-screenshot.png`: the screenshot, when there is one
 - `raw/`: an untouched copy of each snapshot's and asset's files, so nothing is lost even where the conversion cannot be exact
 - `index.json`: each snapshot's `meta.json`, the output file names, and `missingAssets` (assets the page referred to that were not stored; these references are left unchanged)
