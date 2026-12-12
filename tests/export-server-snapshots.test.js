@@ -120,7 +120,8 @@ test('exits non-zero and names a snapshot that cannot be exported, still exporti
 test('sanitizeTitle keeps names short without splitting a character', () => {
   const { sanitizeTitle } = require('../scripts/export-server-snapshots');
   expect(sanitizeTitle('a/b: "c"?...')).toBe('a b c');
-  const long = sanitizeTitle('😀'.repeat(100)); // 4 bytes each
+  // 3 + 36 * 4 = 147 bytes; one more emoji would exceed the limit, while a lone surrogate (3 bytes) would still fit.
+  const long = sanitizeTitle('abc' + '😀'.repeat(100));
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(150);
-  expect(long).toBe('😀'.repeat(37)); // 150 bytes / 4
+  expect(long).toBe('abc' + '😀'.repeat(36));
 });
