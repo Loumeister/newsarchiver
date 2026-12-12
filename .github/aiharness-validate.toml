@@ -1,3 +1,5 @@
+# Checks aiharness-validate runs on each PR head, offline. The e2e test (npm run test:e2e)
+# joins once the validator sandbox has a Chromium; until then GitHub Actions `test` runs it.
 version = 1
 toolchains = ["node"]
 prefetch = "npm"
