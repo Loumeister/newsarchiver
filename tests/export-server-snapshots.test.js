@@ -65,7 +65,7 @@ test('exports html, screenshot, raw copy and index.json; leaves dataDir untouche
 
   const bare = index.snapshots.find(s => s.id === 'ffffff');
   expect(bare).toMatchObject({ meta: null, html: 'ffffff.html', screenshot: null, missingAssets: [] });
-  expect(index.snapshots.find(s => s.id === '000000')).toBeUndefined();
+  expect(index.snapshots.find(s => s.id === '000000')).toEqual({ id: '000000', rawOnly: true });
   expect(fs.existsSync(path.join(out, 'raw', 'snapshots', '000000'))).toBe(true);
 
   expect(listing(path.join(out, 'raw', 'snapshots', ID))).toEqual(

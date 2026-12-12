@@ -30,7 +30,7 @@ node scripts\export-server-snapshots.js
 - `raw/`: an untouched copy of each snapshot's and asset's files, so nothing is lost even where the conversion cannot be exact
 - `index.json`: each snapshot's `meta.json`, the output file names, and `missingAssets` (assets the page referred to that were not stored; these references are left unchanged)
 
-It prints one line per snapshot and exits with an error if any snapshot could not be exported. The `data/` folder itself is only read, never changed.
+It prints one line per snapshot and exits with an error if any snapshot could not be exported. No existing file under `data/` is changed (the default `outDir`, `data/export`, is new). A snapshot folder without `index.html` is only copied to `raw/` and listed in `index.json` as `rawOnly`.
 
 
 ## Legal disclaimer

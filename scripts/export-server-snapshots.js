@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Export snapshots stored by the old local server (data/snapshots, data/assets)
- * as stand-alone files. Node built-ins only; never modifies dataDir.
+ * as stand-alone files. Node built-ins only; changes no existing file under dataDir.
  *
  * Usage: node scripts/export-server-snapshots.js [dataDir=./data] [outDir=<dataDir>/export]
  */
@@ -115,6 +115,7 @@ function main(argv) {
       continue;
     }
     if (!fs.existsSync(path.join(snapRoot, id, 'index.html'))) {
+      entries.push({ id, rawOnly: true });
       console.log(`${id}: no index.html; copied to raw/ only`);
       continue;
     }
@@ -131,7 +132,8 @@ function main(argv) {
     }
   }
   fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ snapshots: entries }, null, 2));
-  console.log(`Exported ${entries.length - failed.length} of ${entries.length} snapshot(s) to ${outDir}`);
+  const converted = entries.filter(e => !e.rawOnly);
+  console.log(`Exported ${converted.length - failed.length} of ${converted.length} snapshot(s) to ${outDir}`);
   if (failed.length) {
     console.error(`Failed: ${failed.map(f => `${f.id} (${f.error})`).join(', ')}`);
     return 1;
