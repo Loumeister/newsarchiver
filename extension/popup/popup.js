@@ -4,6 +4,7 @@ import { EXPORT_KEY } from '../lib/legacy-export.js';
 const archiveBtn      = document.getElementById('archive-btn');
 const readerBtn       = document.getElementById('reader-btn');
 const statusEl        = document.getElementById('status');
+const textChangeEl    = document.getElementById('text-change');
 const snapshotList    = document.getElementById('snapshot-list');
 
 // Open options page
@@ -27,7 +28,7 @@ readerBtn.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) throw new Error('No active tab found');
     // reader.js starts itself when injected
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'reader.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'article.js', 'reader.js'] });
     showStatus('Reader mode activated.', 'success');
   } catch (err) {
     showStatus(`Error: ${err.message}`, 'error');
@@ -45,6 +46,7 @@ timestampOpt.addEventListener('change', () => chrome.storage.local.set({ timesta
 archiveBtn.addEventListener('click', async () => {
   archiveBtn.disabled = true;
   showStatus('Saving snapshot…', 'info');
+  textChangeEl.className = 'status';
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -60,6 +62,7 @@ archiveBtn.addEventListener('click', async () => {
     } else {
       showStatus(`Error: ${response.error}`, 'error');
     }
+    showTextChange(response.textChange);
   } catch (err) {
     showStatus(`Error: ${err.message}`, 'error');
   } finally {
@@ -68,6 +71,33 @@ archiveBtn.addEventListener('click', async () => {
     await loadSnapshots();
   }
 });
+
+// One line about the extracted article text only (see "Detecting silent edits" in the README).
+function showTextChange(tc) {
+  textChangeEl.className = 'status';
+  textChangeEl.replaceChildren();
+  if (!tc) return;
+  const since = tc.since && new Date(tc.since).toLocaleString();
+  let text, type = 'info';
+  if (tc.status === 'first') text = 'No earlier text of this article is stored to compare with.';
+  else if (tc.status === 'unchanged') text = `No change in the extracted article text since ${since}.`;
+  else if (tc.status === 'not-tracked') text = 'Article text not found; edits are not tracked for this page.';
+  else if (tc.status === 'unavailable') [text, type] = [`Comparison skipped: ${tc.reason}.`, 'error'];
+  else {
+    type = 'error';
+    text = tc.differentView
+      ? `The article text is under half or over twice as long as at the save of ${since}. This is probably a paywall, login or cookie view, not an edit.`
+      : `Article text changed since ${since}: ${tc.paragraphs} paragraph${tc.paragraphs === 1 ? '' : 's'}, +${tc.added}/-${tc.removed} words` +
+        (tc.numbers ? `, ${tc.numbers} with only numbers changed.` : '.');
+    const button = document.createElement('button');
+    button.className = 'btn btn-sm';
+    button.textContent = 'Show changes';
+    button.addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer/diff.html?key=${encodeURIComponent(tc.key)}`) }));
+    textChangeEl.append(button);
+  }
+  textChangeEl.prepend(text);
+  textChangeEl.className = `status visible ${type}`;
+}
 
 function showStatus(message, type) {
   statusEl.textContent = message;

@@ -5,4 +5,4 @@
 
 Integrity: `sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==`
 
-Reader Mode injects both before `reader.js`.
+Both are injected, before `article.js`, for Reader Mode (before `reader.js`) and on every save (the article text for the edit comparison).
