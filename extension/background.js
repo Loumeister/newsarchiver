@@ -8,7 +8,7 @@ import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
 import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
-import { urlKey, normalizeParagraphs, textHash, diffParagraphs } from './lib/textdiff.js';
+import { urlKey, normalizeParagraphs, textHash, diffTexts } from './lib/textdiff.js';
 import { getText, putText } from './lib/storage.js';
 
 // Listen for messages from the popup
@@ -262,7 +262,7 @@ async function compareText({ article, error }, url, saved) {
     await putText({ key, current, previous });
     if (!previous) return { status: 'first', key };
     if (previous.sha256 === current.sha256) return { status: 'unchanged', key, since: previous.savedAt };
-    const { paragraphs: n, added, removed, numbers, differentView } = diffParagraphs(previous.paragraphs, paragraphs);
+    const { paragraphs: n, added, removed, numbers, differentView } = diffTexts(previous, current);
     return { status: 'changed', key, since: previous.savedAt, paragraphs: n, added, removed, numbers, differentView };
   } catch (err) {
     return { status: 'unavailable', reason: err.message };

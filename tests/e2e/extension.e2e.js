@@ -136,6 +136,11 @@ const routes = {
   // The same headline as the title once with the h1 shown in capitals by CSS, once in other letter case.
   '/caps': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>h1 { text-transform: uppercase }</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // A line break inside the h1 is a space; the h1 is the title once split over two lines.
+  '/br': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
+    `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // The h1 first equals the title, then only the h1 is edited.
+  '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
   '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // The JSON-LD byline sits in a hidden wrapper.
@@ -958,6 +963,30 @@ test('an edit to only the visible h1 is changed when the metadata title stays th
   await page.close();
 });
 
+test('a line break inside the h1 is read as a space, so the h1 still equals the title', async () => {
+  const first = await archive(`${base}/br`);
+  const { current } = await storedRow(first.textChange.key);
+  expect(current.headline).toBe('Harbour board approves the new pier budget');
+  expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);
+});
+
+test('an edit to only the h1, after it first equalled the title, is a word diff of the headline', async () => {
+  const first = await archive(`${base}/h1match`);
+  expect(first.textChange.status).toBe('first');
+  routes['/h1match'][1] = h1Page('Harbour board approves the new pier budget after a long review');
+  const response = await archive(`${base}/h1match`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 4, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['after a long review']);
+  expect(await page.locator('#rows del').count()).toBe(0);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
+});
+
 /** The stored text row of an address (from the extension's own storage). */
 async function storedRow(key) {
   const p = await openExtensionPage();
@@ -979,13 +1008,13 @@ test("Reader Mode's header takes the headline, byline and date the page shows, n
   await page.close();
 });
 
-test('a title and an h1 that differ only in letter case, or by text-transform, are one stored headline', async () => {
+test('a title and an h1 that differ only in letter case or by text-transform are one stored headline', async () => {
   for (const route of ['caps', 'case']) {
     const first = await archive(`${base}/${route}`);
     expect(first.textChange.status).toBe('first');
     const { current } = await storedRow(first.textChange.key);
     expect(current.paragraphs.length).toBe(EDITS.length + 1);
-    expect(current.paragraphs[0]).toBe(route === 'caps' ? 'Harbour board approves the new pier budget' : 'Harbour Board Approves The New Pier Budget');
+    expect(current.paragraphs[0]).toBe(route === 'case' ? 'Harbour Board Approves The New Pier Budget' : 'Harbour board approves the new pier budget');
     expect(current.headline).toBe('Harbour board approves the new pier budget'); // raw text, as written in the page
   }
 });

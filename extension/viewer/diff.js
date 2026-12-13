@@ -1,5 +1,5 @@
 import { getText } from '../lib/storage.js';
-import { diffParagraphs, normalizeParagraphs } from '../lib/textdiff.js';
+import { diffTexts, normalizeParagraphs } from '../lib/textdiff.js';
 
 // Everything from the stored texts is put on the page with textContent, never as HTML.
 const el = (tag, className, text) => {
@@ -37,7 +37,7 @@ async function show() {
   const row = key && await getText(key);
   if (!row || !row.previous) { message.textContent = 'No earlier text is stored for this address.'; return; }
   document.getElementById('versions').append(version('Earlier save', row.previous), version('Later save', row.current));
-  const diff = diffParagraphs(row.previous.paragraphs, row.current.paragraphs);
+  const diff = diffTexts(row.previous, row.current);
   message.textContent = diff.paragraphs ? `${diff.paragraphs} paragraph${diff.paragraphs === 1 ? '' : 's'} changed, +${diff.added}/-${diff.removed} words.` : 'No change in the extracted article text.';
   // The title and the page's h1 are the first compared paragraphs (background.js); unchanged, they are shown as headings, not as body text.
   const headings = normalizeParagraphs([row.current.title || '', row.current.headline || '']);

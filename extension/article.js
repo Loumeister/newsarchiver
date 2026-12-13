@@ -5,8 +5,9 @@
 
 /**
  * Remove from `copyRoot` (a copy of `liveRoot`'s subtree, same elements in the same order) what the live page does not
- * show, so Readability never sees text the page hides by its stylesheet. Scripts stay (Readability reads JSON-LD
- * metadata from them, also from inside a hidden element, so those are moved to the end of the copy). An element with `display: contents` has no box of its own but its children do. Visibility is
+ * show, so Readability never sees text the page hides by its stylesheet. Also used on the copy of the h1 for the headline.
+ * Scripts stay (Readability reads JSON-LD metadata from them, also from inside a hidden element, so those are moved to
+ * the end of the copy). An element with `display: contents` has no box of its own but its children do. Visibility is
  * inherited and can be set back, so an element that is only `visibility: hidden` loses its own text and its children
  * are judged on their own. Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
  */
@@ -64,6 +65,12 @@ function articleText(doc) {
     .map(el => el.textContent);
   const h1 = firstShown(doc.body, 'h1');
   let headline = '';
-  if (h1) { const copy = h1.cloneNode(true); dropHidden(h1, copy); headline = copy.textContent; } // raw text, minus hidden parts
+  if (h1) {
+    const copy = h1.cloneNode(true); // raw text (innerText would apply text-transform), minus what the page hides
+    dropHidden(h1, copy);
+    copy.querySelectorAll('script').forEach(s => s.remove());
+    copy.querySelectorAll('br').forEach(br => br.replaceWith(' ')); // shortcut: a block element inside the h1 adds no space; handle it if such h1s turn up
+    headline = copy.textContent;
+  }
   return paragraphs.some(p => p.trim()) ? { title: art.title, headline, byline: art.byline || null, paragraphs } : null;
 }

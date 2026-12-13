@@ -120,3 +120,19 @@ export function diffParagraphs(oldParagraphs, newParagraphs) {
   const ratio = length(newParagraphs) / length(oldParagraphs);
   return { rows, ...sum, differentView: ratio < 0.5 || ratio > 2 };
 }
+
+/**
+ * diffParagraphs of two stored texts (`{ title, headline, paragraphs }`). A save whose h1 equalled its title has one
+ * line for both. Against a save whose h1 now differs, that line is used twice (placed where the other save has its h1),
+ * so the edited h1 is paired with it and shown as a word diff, not as an added line.
+ */
+export function diffTexts(a, b) {
+  const norm = s => normalizeParagraphs([s || ''])[0];
+  const key = s => norm(s)?.toLowerCase();
+  const widen = (x, y) => {
+    const at = y.paragraphs.indexOf(norm(y.headline)); // where y has its h1 (-1: none, or not as the page wrote it)
+    return at > 0 && key(x.title) && key(x.title) === key(x.headline) && key(y.headline) !== key(y.title) && x.paragraphs[0].toLowerCase() === key(x.title)
+      ? [...x.paragraphs.slice(0, at), x.paragraphs[0], ...x.paragraphs.slice(at)] : x.paragraphs;
+  };
+  return diffParagraphs(widen(a, b), widen(b, a));
+}
