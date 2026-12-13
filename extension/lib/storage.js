@@ -148,3 +148,52 @@ export async function listAssetKeys(snapshotId) {
     req.onerror = () => reject(req.error);
   });
 }
+
+// ── Article texts for the edit comparison ─────────────────────────────────
+// A separate database, so the one above keeps its version. One row per address (see urlKey in textdiff.js):
+// { key, updatedAt, current, previous }, each version { savedAt, file, downloadId, title, byline, paragraphs, sha256 }.
+
+const TEXT_DB_NAME = 'newsarchive-texts';
+const MAX_TEXT_ADDRESSES = 500;
+
+function openTextDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(TEXT_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('texts', { keyPath: 'key' }).createIndex('updatedAt', 'updatedAt');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/** @returns {Promise<object|undefined>} the row of an address */
+export async function getText(key) {
+  const db = await openTextDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('texts');
+    const req = tx.objectStore('texts').get(key);
+    tx.oncomplete = () => { db.close(); resolve(req.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+
+/** Store a row; beyond 500 addresses the ones saved longest ago are dropped. */
+export async function putText(row) {
+  const db = await openTextDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('texts', 'readwrite');
+    const store = tx.objectStore('texts');
+    store.put({ ...row, updatedAt: row.current.savedAt });
+    store.count().onsuccess = (e) => {
+      let extra = e.target.result - MAX_TEXT_ADDRESSES;
+      if (extra <= 0) return;
+      store.index('updatedAt').openKeyCursor().onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (cursor && extra-- > 0) { store.delete(cursor.primaryKey); cursor.continue(); }
+      };
+    };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
