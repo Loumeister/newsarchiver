@@ -142,6 +142,18 @@ describe('diffTexts', () => {
     expect(diffTexts(two, one)).toMatchObject({ paragraphs: 1, added: 0, removed: 4 });
   });
 
+  test('an h1 that first equalled the title apart from letter case is paired as written', () => {
+    const title = 'Harbour Board Approves The New Pier Budget';
+    const before = { title, headline: T, paragraphs: [title, A, B] };
+    const edited = diffTexts(before, { title, headline: T2, paragraphs: [title, T2, A, B] });
+    expect(edited.rows.map(r => r.kind)).toEqual(['same', 'changed', 'same', 'same']);
+    expect(edited).toMatchObject({ paragraphs: 1, added: 4, removed: 0 });
+    // A title-only edit leaves the unchanged h1 alone.
+    const retitled = diffTexts(before, { title: `${title} Plan`, headline: T, paragraphs: [`${title} Plan`, T, A, B] });
+    expect(retitled.rows.map(r => r.kind)).toEqual(['changed', 'same', 'same', 'same']);
+    expect(retitled).toMatchObject({ paragraphs: 1, added: 1, removed: 0 });
+  });
+
   test('the h1 further down the text is paired where it stands', () => {
     const d = diffTexts(one, { title: T, headline: T2, paragraphs: [T, A, T2, B] });
     expect(d.rows.map(r => r.kind)).toEqual(['same', 'same', 'changed', 'same']);

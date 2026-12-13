@@ -132,7 +132,7 @@ export function diffTexts(a, b) {
   const widen = (x, y) => {
     const at = y.paragraphs.indexOf(norm(y.headline)); // where y has its h1 (-1: none, or not as the page wrote it)
     return at > 0 && key(x.title) && key(x.title) === key(x.headline) && key(y.headline) !== key(y.title) && x.paragraphs[0].toLowerCase() === key(x.title)
-      ? [...x.paragraphs.slice(0, at), x.paragraphs[0], ...x.paragraphs.slice(at)] : x.paragraphs;
+      ? [...x.paragraphs.slice(0, at), norm(x.headline), ...x.paragraphs.slice(at)] : x.paragraphs; // the h1 as written, which may differ from the title in case
   };
   return diffParagraphs(widen(a, b), widen(b, a));
 }

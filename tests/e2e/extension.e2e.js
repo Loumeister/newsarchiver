@@ -139,6 +139,9 @@ const routes = {
   // A line break inside the h1 is a space; the h1 is the title once split over two lines.
   '/br': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
     `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // Two block spans with no space between them: the h1 is still the title.
+  '/blockspans': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
+    `<article><h1><span style="display:block">Harbour board approves</span><span style="display:block">the new pier budget</span></h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // The h1 first equals the title, then only the h1 is edited.
   '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
   '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
@@ -965,6 +968,13 @@ test('an edit to only the visible h1 is changed when the metadata title stays th
 
 test('a line break inside the h1 is read as a space, so the h1 still equals the title', async () => {
   const first = await archive(`${base}/br`);
+  const { current } = await storedRow(first.textChange.key);
+  expect(current.headline).toBe('Harbour board approves the new pier budget');
+  expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);
+});
+
+test('block elements inside the h1 are read with a space between them, so the h1 still equals the title', async () => {
+  const first = await archive(`${base}/blockspans`);
   const { current } = await storedRow(first.textChange.key);
   expect(current.headline).toBe('Harbour board approves the new pier budget');
   expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);

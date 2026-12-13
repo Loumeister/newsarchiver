@@ -232,7 +232,7 @@ async function extractText(tabId) {
     // A failure inside the page is returned, not thrown, so its reason reaches the popup.
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId },
-      func: () => { try { return { article: articleText(document) }; } catch (e) { return { error: e.message }; } },
+      func: () => { try { return { article: articleText(document) }; } catch (e) { return { error: e.message || String(e) }; } },
     });
     if (result === undefined) throw new Error('the page text could not be read');
     return result;

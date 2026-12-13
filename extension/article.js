@@ -62,15 +62,19 @@ function articleText(doc) {
   const blocks = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
   const paragraphs = [...body.querySelectorAll(blocks)]
     .filter(el => !el.querySelector(blocks))
-    .map(el => el.textContent);
+    .map(el => { el.querySelectorAll('br').forEach(br => br.replaceWith(' ')); return el.textContent; }); // a line break is a space
   const h1 = firstShown(doc.body, 'h1');
   let headline = '';
   if (h1) {
-    const copy = h1.cloneNode(true); // raw text (innerText would apply text-transform), minus what the page hides
+    // Raw text (innerText would apply text-transform), with a space after each <br> and block child, minus what the page hides.
+    const copy = h1.cloneNode(true);
+    const mirror = copy.querySelectorAll('*');
+    h1.querySelectorAll('*').forEach((el, i) => {
+      if (el.localName === 'br' || !/^(inline|contents|none)/.test(getComputedStyle(el).display)) mirror[i].after(' ');
+    });
     dropHidden(h1, copy);
     copy.querySelectorAll('script').forEach(s => s.remove());
-    copy.querySelectorAll('br').forEach(br => br.replaceWith(' ')); // shortcut: a block element inside the h1 adds no space; handle it if such h1s turn up
-    headline = copy.textContent;
+    headline = copy.textContent.replace(/\s+/g, ' ').trim();
   }
   return paragraphs.some(p => p.trim()) ? { title: art.title, headline, byline: art.byline || null, paragraphs } : null;
 }
