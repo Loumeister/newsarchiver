@@ -7,6 +7,10 @@ export const WIDTH = 1280;
  * as data: addresses) fits; one that repeats a stylesheet or image many times over does not. */
 const MAX_PAGE = 2 * MAX_BYTES;
 
+/** The most @import rules a page's stylesheets may hold in all, each counted once per place it is used: far more than a
+ * real page has, and few enough for Chrome to load them in a moment. */
+const MAX_IMPORTS = 1000;
+
 // The page cannot load anything but the data: addresses made here: no request of any kind leaves it, whatever the
 // saved HTML or CSS says.
 const CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:";
@@ -31,7 +35,8 @@ const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the
  * changes; one that is not in the file stops the reading like any other).
  * @returns {{ html: string, base: string, locations: Map<string, string> }} `base` is the page's base URL and
  *   `locations` gives the address in the file of each stylesheet data: address
- * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters
+ * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters or its stylesheets
+ *   would hold over MAX_IMPORTS @import rules
  */
 export function selfContainedHtml({ main, parts }) {
   const sheets = new Map(), images = new Map(), locations = new Map();
@@ -48,29 +53,43 @@ export function selfContainedHtml({ main, parts }) {
     if (!images.has(target)) images.set(target, dataUri(part.type, part.bytes));
     return images.get(target);
   };
-  // CSS text found at `base` with each @import pointing at its part and its url()s at the file's images.
+  // CSS text found at `base` with each @import pointing at its part and its url()s at the file's images, and the number
+  // of @import rules in it and in the stylesheets it imports.
   const rewrite = (text, base, depth) => {
     if (depth > 5) throw new Error(`the stylesheet ${base} imports other stylesheets more than 5 levels deep`);
-    let length = text.length;
-    return text.replace(/(@import\s+)(?:url\(\s*(["']?)(.*?)\2\s*\)|(["'])(.*?)\4)|url\(\s*(["']?)(.*?)\6\s*\)/gi, (all, at, _q2, u1, _q4, u2, _q6, u3) => {
-      const uri = u3 === undefined ? sheet(u1 ?? u2, base, depth + 1) : image(u3, base);
-      const out = u3 === undefined ? `${at}url("${uri}")` : uri ? `url("${uri}")` : all; // anything else is blocked by the CSP
+    let length = text.length, imports = 0;
+    const css = text.replace(/(@import\s+)(?:url\(\s*(["']?)(.*?)\2\s*\)|(["'])(.*?)\4)|url\(\s*(["']?)(.*?)\6\s*\)/gi, (all, at, _q2, u1, _q4, u2, _q6, u3) => {
+      let out = all; // anything else is blocked by the CSP
+      if (u3 === undefined) {
+        const child = sheet(u1 ?? u2, base, depth + 1);
+        imports += 1 + child.imports;
+        out = `${at}url("${child.uri}")`;
+      } else {
+        const uri = image(u3, base);
+        if (uri) out = `url("${uri}")`;
+      }
       length = within(length + out.length - all.length);
       return out;
     });
+    return { css, imports };
   };
-  // The data: address of the stylesheet at `href`, in UTF-8, made once for each address and depth (a page can import
-  // one stylesheet many times).
+  // The data: address of the stylesheet at `href`, in UTF-8, and its number of @import rules (see rewrite), made once
+  // for each address and depth (a page can import one stylesheet many times).
   const sheet = (href, base, depth) => {
     const target = resolve(href, base), key = `${depth} ${target}`, part = parts.get(target);
     if (sheets.has(key)) return sheets.get(key);
     if (!part) throw unfaithful(target, 'is not in the file');
     if (part.type !== 'text/css') throw new Error(`the stylesheet ${target} is ${part.type} in the file, not text/css`);
-    const css = rewrite(decodeCss(part.bytes, part.charset).replace(/^\uFEFF?@charset\s+"[^"]*"\s*;/, ''), target, depth);
+    const { css, imports } = rewrite(decodeCss(part.bytes, part.charset).replace(/^\uFEFF?@charset\s+"[^"]*"\s*;/, ''), target, depth);
     const uri = dataUri('text/css;charset=utf-8', new TextEncoder().encode(css));
-    sheets.set(key, uri);
+    sheets.set(key, { uri, imports });
     locations.set(uri, target);
-    return uri;
+    return sheets.get(key);
+  };
+  let pageImports = 0;
+  const countImports = n => {
+    pageImports += n;
+    if (pageImports > MAX_IMPORTS) throw new Error(`the page's stylesheets import other stylesheets more than ${MAX_IMPORTS} times in all (each use of a stylesheet counts), so it is not read`);
   };
 
   // At save time scripting was on, so a <noscript> held only text, never shown. DOMParser parses with scripting off,
@@ -86,14 +105,16 @@ export function selfContainedHtml({ main, parts }) {
   let length = main.html.length;
   for (const link of doc.querySelectorAll('link[rel]')) {
     if (/(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel'))) {
-      const href = sheet(link.getAttribute('href') || '', base, 0);
+      const { uri: href, imports: n } = sheet(link.getAttribute('href') || '', base, 0);
+      countImports(n);
       length = within(length + href.length);
       link.setAttribute('href', href);
       link.removeAttribute('integrity'); // checked at save time against the bytes served, which the file does not hold
     } else link.remove();
   }
   for (const style of doc.querySelectorAll('style')) {
-    const css = rewrite(style.textContent, base, 0);
+    const { css, imports: n } = rewrite(style.textContent, base, 0);
+    countImports(n);
     length = within(length + css.length - style.textContent.length);
     style.textContent = css;
   }
