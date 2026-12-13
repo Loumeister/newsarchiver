@@ -222,7 +222,10 @@ async function captureMhtml(tabId) {
 // The libraries and article.js that read the article text; Reader Mode injects the same files (popup.js).
 const ARTICLE_FILES = ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'article.js'];
 
-/** The article text of the tab as the user's view shows it (see article.js); an error here never fails a save. */
+/**
+ * The article text of the tab (see article.js): what Readability finds in a copy of the page that leaves out the
+ * elements the page hides; text that is only clipped or covered may be included. An error here never fails a save.
+ */
 async function extractText(tabId) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ARTICLE_FILES });
@@ -244,7 +247,8 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    const paragraphs = article && normalizeParagraphs(article.paragraphs);
+    // The headline is compared as the first paragraph (Readability leaves the h1 that repeats it out of the content).
+    const paragraphs = article && normalizeParagraphs([article.title || '', ...article.paragraphs]);
     if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;
