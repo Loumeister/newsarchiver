@@ -812,6 +812,8 @@ test('a change to only the headline is changed and shown on the diff page', asyn
   expect(await page.locator('#rows ins').allTextContents()).toEqual(['after review']);
   expect(await page.locator('#rows del').count()).toBe(0);
   expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .para.changed').innerText()).toContain('Harbour board approves the new pier budget after review');
+  expect(await page.locator('#rows .same').count()).toBe(EDITS.length);
   await page.close();
 });
 
