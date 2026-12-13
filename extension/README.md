@@ -40,6 +40,8 @@ openssl ts -verify -data 'SNAPSHOT.mhtml' -in 'SNAPSHOT.mhtml.tsr' -CAfile root.
 
 `Verification: OK` means the authority signed that this hash existed at the time in the timestamp (`openssl ts -reply -in 'SNAPSHOT.mhtml.tsr' -text` shows it). This works without this extension and without network access. Both authorities include their intermediate certificates in the response, so `-untrusted` is not needed.
 
+The command checks the authority's certificates as of today, so once they expire (years from now) it reports `certificate has expired` even for a genuine timestamp. Then add `-attime` with the time in the timestamp as seconds since 1 January 1970 UTC, for example `-attime 1797184276` for 13 Dec 2026 17:51:16 UTC, to check the certificates as they were when the timestamp was made.
+
 A timestamp proves that the file existed, byte for byte, at that time. It does not prove what the publisher served: the page you saved is what your browser showed you, and the timestamp says nothing about whether the publisher's page was authentic or complete.
 
 ### Reader Mode

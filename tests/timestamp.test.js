@@ -84,6 +84,8 @@ describe('requestTimestamp', () => {
     expect(calls[0][1].method).toBe('POST');
     expect(calls[0][1].headers['Content-Type']).toBe('application/timestamp-query');
     expect(Buffer.from(calls[0][1].body)).toEqual(read('probe.tsq'));
+    expect(calls[0][1].signal).toBeInstanceOf(AbortSignal); // a hanging authority must not outlive the service worker
+    expect(calls[0][1].credentials).toBe('omit');
   });
 
   test('falls back to Certum when DigiCert fails', async () => {
