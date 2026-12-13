@@ -1179,6 +1179,24 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   await again.popup.close();
 });
 
+test('a save that ends while the Clear question is open leaves the question open', async () => {
+  const url = `${base}/edits`;
+  const article = await context.newPage();
+  await article.goto(url, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await popup.waitForSelector('#texts-clear:not([hidden])');
+  const before = await popup.innerText('#texts-text');
+  await popup.click('#texts-clear');
+  await article.bringToFront(); // the popup saves the active tab
+  await popup.click('#archive-btn');
+  // The texts were cleared above and /edits is not stored since, so the recount after this save differs.
+  await popup.waitForFunction(b => document.getElementById('texts-text').textContent !== b, before);
+  expect(await popup.isVisible('#texts-yes')).toBe(true);
+  expect(await popup.isVisible('#texts-clear')).toBe(false);
+  await popup.close();
+  await article.close();
+});
+
 test('when clearing fails the popup says why and not that the texts were cleared', async () => {
   const popup = await openExtensionPage();
   await popup.evaluate(async () => {

@@ -216,7 +216,7 @@ async function loadTexts() {
   } catch (err) {
     textsText.textContent = `Could not read stored texts: ${err.message}`;
   }
-  askClear(false);
+  askClear(!textsConfirm.hidden && textCount > 0); // a save that ends while the question is open leaves it open
 }
 
 // Clearing needs a second click on "Yes, delete" in the popup itself.
