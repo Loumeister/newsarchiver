@@ -1443,12 +1443,8 @@ test('a file that is not MHTML, or is cut short, is named with its cause and the
 
 test('the comparison does not depend on the extension storage and writes nothing to it', async () => {
   const cmpFiles = await savedPair();
-  const state = async () => {
-    const p = await openExtensionPage();
-    const s = await p.evaluate(async () => ({ dbs: (await indexedDB.databases()).map(d => d.name).sort(), keys: Object.keys(await chrome.storage.local.get(null)).sort() }));
-    await p.close();
-    return s;
-  };
+  // Observed from the service worker: the popup opens newsarchive-texts itself, and the compare page is under test.
+  const state = () => worker.evaluate(async () => ({ dbs: (await indexedDB.databases()).map(d => d.name).sort(), keys: Object.keys(await chrome.storage.local.get(null)).sort() }));
   const withTexts = await context.newPage();
   await withTexts.goto(compareUrl());
   await withTexts.setInputFiles('#slot-earlier .f-mhtml', cmpFiles.a[0]);
@@ -1457,12 +1453,10 @@ test('the comparison does not depend on the extension storage and writes nothing
   const rows = await withTexts.innerHTML('#rows');
   await withTexts.close();
 
-  const clear = await openExtensionPage();
-  await clear.evaluate(() => new Promise((resolve, reject) => {
+  await worker.evaluate(() => new Promise((resolve, reject) => {
     const r = indexedDB.deleteDatabase('newsarchive-texts');
-    r.onsuccess = resolve; r.onerror = () => reject(r.error);
+    r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
   }));
-  await clear.close();
   const before = await state();
   expect(before.dbs).not.toContain('newsarchive-texts');
 
