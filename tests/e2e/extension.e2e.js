@@ -197,6 +197,29 @@ test('saves an article as MHTML that replays offline with styles and images', as
   });
 });
 
+test('writes a record with address, time and SHA-256 next to the snapshot', async () => {
+  const response = await archive(`${base}/article`);
+  expect(response.success).toBe(true);
+  const recordPath = `${response.filename}.json`;
+  const bytes = fs.readFileSync(response.filename);
+  const record = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+  expect(Object.keys(record).sort()).toEqual(['bytes', 'extensionVersion', 'file', 'savedAt', 'sha256', 'title', 'url']);
+  expect(record).toMatchObject({
+    url: `${base}/article`,
+    title: 'Fixture Article test',
+    file: path.basename(response.filename),
+    bytes: bytes.length,
+    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    extensionVersion: JSON.parse(fs.readFileSync(path.join(EXTENSION, 'manifest.json'), 'utf8')).version,
+  });
+  expect(record.savedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  const popup = await openExtensionPage();
+  await popup.waitForSelector('.snapshot-title');
+  expect(await popup.locator('.snapshot-item').count()).toBe(
+    (await worker.evaluate(() => chrome.downloads.search({ filenameRegex: '\\.mhtml$', exists: true, state: 'complete' }))).length);
+  await popup.close();
+});
+
 test('saves a page whose title has ~ and invisible format characters', async () => {
   const response = await archive(`${base}/emoji`);
   expect(response.error).toBeUndefined();
