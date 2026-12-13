@@ -154,6 +154,9 @@ const routes = {
   '/ldhidden': ['text/html', page18('<title>Hidden JSON-LD fixture</title>', `<article><h1>Hidden JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
 <div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div>
 <div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Related item","author":{"@type":"Person","name":"Jane RELATEDBYLINE"}}</script></div></article>`)],
+  // A teaser whose full text is only in JSON-LD inside a hidden wrapper: script source does not make it an article.
+  '/ldteaser': ['text/html', page18('<title>Teaser fixture</title>', `<article><h1>Teaser fixture</h1><p>Teaser text only.</p>
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Teaser fixture","articleBody":"${[1, 2, 3, 4].map(() => sentence('LDTEASER')).join(' ')}"}</script></div></article>`)],
   '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
@@ -1044,6 +1047,12 @@ test('a JSON-LD script inside a hidden element is kept, so Readability reads its
   await page.waitForSelector('#reader-root');
   expect(await page.innerText('.reader-byline')).toBe('Jane HIDDENLDBYLINE');
   await page.close();
+});
+
+test('script source in a hidden wrapper does not make a teaser count as an article', async () => {
+  const response = await archive(`${base}/ldteaser`);
+  expect(response.success).toBe(true);
+  expect(response.textChange).toEqual({ status: 'not-tracked' });
 });
 
 test('a Readability failure or missing libraries during a save is unavailable with the reason, not not-tracked', async () => {

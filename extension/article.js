@@ -51,8 +51,13 @@ function readabilityArticle(doc, { gated = true } = {}) {
   if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') throw new Error('Readability is not loaded');
   const clone = doc.cloneNode(true);
   dropHidden(doc.body, clone.body);
-  // Asked of the copy, so text the page hides cannot make a page with little visible text count as an article.
-  if (gated && !isProbablyReaderable(clone)) return null;
+  // Asked of the copy without scripts and styles (Readability drops those before it scores), so neither text the page
+  // hides nor source code can make a page with little visible text count as an article.
+  if (gated) {
+    const probe = clone.cloneNode(true);
+    probe.querySelectorAll('script, style').forEach(el => el.remove());
+    if (!isProbablyReaderable(probe)) return null;
+  }
   const art = new Readability(clone).parse();
   return art && art.content ? art : null;
 }
