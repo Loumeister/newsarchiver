@@ -61,6 +61,12 @@ const hiddenPage = ghost => `<!doctype html><html><head><meta charset="utf-8"><t
 <div class="wrap"><p>${sentence('CONTENTSKEPT')}</p></div>
 <p>${sentence('VISIBLETWO')}</p></article></body></html>`;
 
+// 18/19 fixtures: an article page from a body and a head, so a test can add JSON-LD, og:title, styles.
+const page18 = (head, body) => `<!doctype html><html><head><meta charset="utf-8">${head}</head><body><nav>Site menu</nav>${body}</body></html>`;
+const paras = (...words) => words.map(w => `<p>${sentence(w)}</p>`).join('');
+const h1Page = h1 => page18('<title>Harbour board approves the new pier budget</title><meta property="og:title" content="Harbour board approves the new pier budget">',
+  `<article><h1>${h1}</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`);
+
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
 <link rel="stylesheet" href="/css/style.css"></head><body>
@@ -112,6 +118,17 @@ const routes = {
   '/xss': ['text/html', editsPage(XSS_V1)],
   '/headline': ['text/html', editsPage(EDITS, 'Harbour board approves the new pier budget')],
   '/hidden': ['text/html', hiddenPage('VISIBILITYHIDDEN')],
+  // A script in the body carries the byline as JSON-LD; the page shows no byline of its own.
+  '/ldjson': ['text/html', page18('<title>JSON-LD fixture</title>', `<article><h1>JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"JSON-LD fixture","author":{"@type":"Person","name":"Jane JSONLDBYLINE"}}</script></article>`)],
+  // A visibility: hidden wrapper with its own text and one child that sets visibility: visible.
+  '/vis-child': ['text/html', page18('<title>Visible child fixture</title><style>.wrapper { visibility: hidden } .shown { visibility: visible }</style>',
+    `<article><h1>Visible child fixture</h1>${paras('FIRSTVISIBLE')}<div class="wrapper">${sentence('WRAPPEROWN')}<p class="shown">${sentence('CHILDSHOWN')}</p></div>${paras('LASTVISIBLE')}</article>`)],
+  // Fails the article check (short visible teaser); the rest is hidden by a rule that needs the container.
+  '/locked': ['text/html', page18('<title>Locked fixture</title><style>.locked .rest { display: none }</style>',
+    `<article class="locked"><h1>Locked fixture</h1><p>Teaser text only.</p><p class="rest">${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')}</p></article>`)],
+  // og:title and <title> stay the same; only the visible h1 is edited between saves.
+  '/h1only': ['text/html', h1Page('Harbour board approves the new pier budget after review')],
   '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
@@ -865,4 +882,66 @@ test('when the timestamp step fails after the comparison the popup still shows t
   } finally {
     await setTimestampOption(false);
   }
+});
+
+test('Reader Mode keeps the JSON-LD script of the page, so Readability reads its byline', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/ldjson`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/ldjson`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-byline')).toBe('Jane JSONLDBYLINE');
+  expect(await page.innerText('#reader-root')).not.toContain('No article was detected');
+  await page.close();
+});
+
+test('a child that sets visibility: visible under a hidden wrapper is shown and compared, the wrapper own text is not', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/vis-child`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/vis-child`);
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  for (const w of ['FIRSTVISIBLE', 'CHILDSHOWN', 'LASTVISIBLE']) expect(text).toContain(w);
+  expect(text).not.toContain('WRAPPEROWN');
+  await page.close();
+
+  const first = await archive(`${base}/vis-child`);
+  expect(first.textChange.status).toBe('first');
+  const row = await popup.evaluate(async key => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(key), first.textChange.key);
+  await popup.close();
+  const stored = row.current.paragraphs.join('\n');
+  expect(stored).toContain('CHILDSHOWN');
+  expect(stored).not.toContain('WRAPPEROWN');
+});
+
+test("Reader Mode's best-guess copy leaves out text a rule hides through its container", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/locked`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/locked`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('Teaser text only.');
+  expect(text).toContain('No article was detected; showing a best guess.');
+  expect(text).not.toContain('LOCKEDREST');
+  await page.close();
+});
+
+test('an edit to only the visible h1 is changed when the metadata title stays the same', async () => {
+  const first = await archive(`${base}/h1only`);
+  expect(first.textChange.status).toBe('first');
+  routes['/h1only'][1] = h1Page('Harbour board approves the new pier budget after a long review');
+  const response = await archive(`${base}/h1only`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 2, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['a long']);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
 });

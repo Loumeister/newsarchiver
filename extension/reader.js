@@ -111,7 +111,10 @@
       const doc = new DOMParser().parseFromString(art.content, 'text/html');
       bodyDiv.append(...stripActive(doc.body).childNodes);
     } else if (articleEl) {
-      bodyDiv.append(...stripActive(articleEl.cloneNode(true)).childNodes);
+      const copy = articleEl.cloneNode(true);
+      // From article.js (injected before this file): what the page hides by its stylesheet stays out here too.
+      if (typeof dropHidden === 'function') dropHidden(articleEl, copy);
+      bodyDiv.append(...stripActive(copy).childNodes);
     } else {
       bodyDiv.innerHTML = '<p><em>Could not extract article body.</em></p>';
     }

@@ -4,15 +4,20 @@
  */
 
 /**
- * Remove from `clone` (a clone of `doc`) every element the live page does not show, so Readability never sees text
- * the page hides by its stylesheet. An element with `display: contents` has no box of its own but its children do.
- * Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
+ * Remove from `copyRoot` (a copy of `liveRoot`'s subtree, same elements in the same order) what the live page does not
+ * show, so Readability never sees text the page hides by its stylesheet. Scripts stay (Readability reads JSON-LD
+ * metadata from them). An element with `display: contents` has no box of its own but its children do. Visibility is
+ * inherited and can be set back, so an element that is only `visibility: hidden` loses its own text and its children
+ * are judged on their own. Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
  */
-function dropHidden(doc, clone) {
-  const live = doc.body.querySelectorAll('*'), copy = clone.body.querySelectorAll('*');
+function dropHidden(liveRoot, copyRoot) {
+  const live = liveRoot.querySelectorAll('*'), copy = copyRoot.querySelectorAll('*');
   if (live.length !== copy.length) { console.warn('newsarchive: hidden text was not filtered, the page copy differs.'); return; }
   for (let i = live.length - 1; i >= 0; i--) {
-    if (!live[i].checkVisibility({ opacityProperty: true, visibilityProperty: true }) && getComputedStyle(live[i]).display !== 'contents') copy[i].remove();
+    if (live[i].localName === 'script') continue;
+    const style = getComputedStyle(live[i]);
+    if (style.display !== 'contents' && !live[i].checkVisibility({ opacityProperty: true })) copy[i].remove();
+    else if (style.visibility !== 'visible') for (const n of [...copy[i].childNodes]) if (n.nodeType === Node.TEXT_NODE) n.remove();
   }
 }
 
@@ -28,7 +33,7 @@ function readabilityArticle(doc, { gated = true } = {}) {
   }
   try {
     const clone = doc.cloneNode(true);
-    dropHidden(doc, clone);
+    dropHidden(doc.body, clone.body);
     // Asked of the copy, so text the page hides cannot make a page with little visible text count as an article.
     if (gated && !isProbablyReaderable(clone)) return null;
     const art = new Readability(clone).parse();
@@ -44,7 +49,8 @@ function readabilityArticle(doc, { gated = true } = {}) {
  * Paragraphs are the leaf blocks of Readability's content, as raw text (lib/textdiff.js normalizes them).
  * Captions, tables and embeds are not blocks of this kind, so they are not compared; neither is text directly inside
  * a block that also contains blocks (a list item with a nested list).
- * @returns {{ title: string, byline: string|null, paragraphs: string[] }|null}
+ * `headline` is the first visible h1 of the page, which Readability leaves out of the content when it resembles the title.
+ * @returns {{ title: string, headline: string, byline: string|null, paragraphs: string[] }|null}
  */
 function articleText(doc) {
   const art = readabilityArticle(doc);
@@ -55,5 +61,6 @@ function articleText(doc) {
   const paragraphs = [...body.querySelectorAll(blocks)]
     .filter(el => !el.querySelector(blocks))
     .map(el => el.textContent);
-  return paragraphs.some(p => p.trim()) ? { title: art.title, byline: art.byline || null, paragraphs } : null;
+  const h1 = [...doc.body.querySelectorAll('h1')].find(h => h.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  return paragraphs.some(p => p.trim()) ? { title: art.title, headline: h1 ? h1.innerText : '', byline: art.byline || null, paragraphs } : null;
 }
