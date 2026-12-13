@@ -33,6 +33,22 @@ function bigBmp(w = 2000, h = 1400) {
 const BIG = bigBmp();
 const TITLE = 'Fixture: "Article" / <test>?';
 
+// An article that passes isProbablyReaderable; the text is HTML, so a test can put escaped markup in it.
+const editsPage = paragraphs => `<!doctype html><html><head><meta charset="utf-8"><title>Harbour budget</title></head><body>
+<nav>Site menu</nav><article><h1>Harbour budget</h1>${paragraphs.map(p => `<p>${p}</p>`).join('')}</article></body></html>`;
+const EDITS = [
+  'The harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs for dredging, quay repairs and the maintenance of the old lighthouse on the western breakwater.',
+  'The board said it expects to spend 14 million euros on the new pier, which will open to ferries in the spring if the permits arrive on time and the weather stays dry enough for the concrete crews to finish the foundations before the autumn storms.',
+  'Residents who live near the water asked for quieter night work. The chair promised that noisy work would stop at ten in the evening. Several neighbours said that the cranes had kept their children awake for most of the summer.',
+  'A spokesperson for the ferry company welcomed the plan and said that more crossings would be added once the pier is certified for the larger boats, which can carry twice as many cars and are much quieter than the old ones.',
+  'Opposition members questioned the figures and asked for an independent review of the contracts, but the motion to hire outside auditors was defeated by seven votes to four after a short and rather tense debate in the hall.',
+  'The next meeting is on the first Tuesday of next month, and the full budget papers will be posted on the board website a week before, together with the minutes of this meeting and the list of the people who spoke.',
+];
+const EDITS_V2 = EDITS.map((p, i) => (i === 1 ? p.replace('14 million', '16 million') : i === 2 ? p.replace('The chair promised that noisy work would stop at ten in the evening.', 'No limit on night hours was agreed.') : p));
+const XSS = '&lt;img src=x onerror=window.__xss=1&gt;';
+const XSS_V1 = [`The council printed the sign text ${XSS} on the wall of the hall during the long meeting about the harbour, and the clerk read it out twice because several residents in the back could not hear what was said.`, ...EDITS];
+const XSS_V2 = XSS_V1.map((p, i) => (i === 0 ? p.replace('twice', 'three times') : p));
+
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
 <link rel="stylesheet" href="/css/style.css"></head><body>
@@ -79,7 +95,11 @@ const routes = {
 <p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p></div>
 <aside class="related"><h3>Related articles</h3><ul><li><a href="/x">Other story one</a></li><li><a href="/y">Other story two</a></li></ul></aside>
 </body></html>`],
+  // Tests replace the page text between saves.
+  '/edits': ['text/html', editsPage(EDITS)],
+  '/xss': ['text/html', editsPage(XSS_V1)],
 };
+
 
 let tsaReply = () => null;
 let server, tsaServer, tsaHits, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
@@ -613,4 +633,154 @@ test('when no authority gives an acceptable response the snapshot and record sta
   } finally {
     await setTimestampOption(false);
   }
+});
+
+// ── Detecting silent edits ────────────────────────────────────────────────
+
+/** Save `url` with the popup's own Save button; resolves with the response it got and the text-change line it shows. */
+async function saveViaPopup(url) {
+  const article = await context.newPage();
+  await article.goto(url, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await article.bringToFront(); // the popup saves the active tab
+  await popup.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (m) => (window.__response = await send(m));
+  });
+  await popup.click('#archive-btn');
+  await popup.waitForSelector('#text-change.visible');
+  const response = await popup.evaluate(() => window.__response);
+  const line = await popup.innerText('#text-change');
+  await article.close();
+  return { response, line, popup };
+}
+
+const diffUrl = key => `chrome-extension://${extensionId}/viewer/diff.html?key=${encodeURIComponent(key)}`;
+let editIds = []; // download ids of the saves of /edits, oldest first
+
+test('the same article saved twice is first, then unchanged, and the popup says so', async () => {
+  const first = await archive(`${base}/edits`);
+  expect(first.success).toBe(true);
+  expect(first.textChange).toMatchObject({ status: 'first', key: `${base}/edits` });
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  await popup.close();
+  expect(response.success).toBe(true);
+  expect(response.textChange).toMatchObject({ status: 'unchanged' });
+  expect(line).toMatch(/^No change in the extracted article text since /);
+  editIds = [first.downloadId, response.downloadId];
+});
+
+test('one changed number and one replaced sentence are the only changes shown', async () => {
+  routes['/edits'][1] = editsPage(EDITS_V2);
+  const response = await archive(`${base}/edits`);
+  expect(response.success).toBe(true);
+  // 14 -> 16; 13 words out and 7 in for the sentence
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 2, numbers: 1, added: 8, removed: 14, differentView: false });
+  editIds.push(response.downloadId);
+
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', r => requests.push(r.url()));
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para');
+  expect(await page.locator('#rows del').allTextContents()).toEqual(['14', 'The chair promised that noisy work would stop at ten in the evening.']);
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['16', 'No limit on night hours was agreed.']);
+  expect(await page.locator('#rows .para').count()).toBe(2);
+  expect(await page.locator('#rows .para.changed').count()).toBe(2);
+  expect(await page.locator('#rows .same').count()).toBe(4);
+  expect(await page.innerText('.note')).toContain('Compares extracted article text only');
+  expect(requests.every(u => u.startsWith(`chrome-extension://${extensionId}/`))).toBe(true); // no network request
+
+  // The Open buttons hand Chrome the stored download ids of the two compared saves (the earlier one is the second save).
+  await page.evaluate(() => { window.opened = []; chrome.downloads.open = async id => { window.opened.push(id); }; });
+  await page.locator('.version button').first().click();
+  await page.locator('.version button').last().click();
+  expect(await page.evaluate(() => window.opened)).toEqual([editIds[1], editIds[2]]);
+  await page.close();
+});
+
+test('a changed article names the paragraphs and words in the popup and offers the diff', async () => {
+  routes['/edits'][1] = editsPage(EDITS); // the number and the sentence as they were first
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  expect(response.textChange).toMatchObject({ status: 'changed', differentView: false });
+  expect(line).toMatch(/^Article text changed since .*: \d+ paragraphs?, \+\d+\/-\d+ words/);
+  const [diff] = await Promise.all([context.waitForEvent('page'), popup.click('#text-change button')]);
+  expect(diff.url()).toBe(diffUrl(response.textChange.key));
+  await diff.close();
+  await popup.close();
+});
+
+test('under half the earlier text is a different view, not a plain change', async () => {
+  routes['/edits'][1] = editsPage([EDITS[0], EDITS[3]]);
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  expect(response.textChange).toMatchObject({ status: 'changed', differentView: true });
+  expect(line).toMatch(/paywall, login or cookie view/);
+  expect(line).not.toMatch(/^Article text changed since/);
+  await popup.close();
+});
+
+test('a page that is not an article is saved with its record and is not tracked', async () => {
+  const before = files().length;
+  const response = await archive(`${base}/reader-divs`);
+  expect(response.success).toBe(true);
+  expect(response.textChange).toEqual({ status: 'not-tracked' });
+  expect(files().length).toBe(before + 1);
+  expect(JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8')).url).toBe(`${base}/reader-divs`);
+  const { line, popup } = await saveViaPopup(`${base}/reader-divs`);
+  expect(line).toBe('Article text not found; edits are not tracked for this page.');
+  await popup.close();
+});
+
+test('when the text store fails the snapshot and record are still saved and the popup says why', async () => {
+  await worker.evaluate(() => { indexedDB.open = () => { throw new Error('storage is broken'); }; });
+  try {
+    const before = files().length;
+    const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+    await popup.close();
+    expect(response.success).toBe(true);
+    expect(response.textChange).toEqual({ status: 'unavailable', reason: 'storage is broken' });
+    expect(line).toBe('Comparison skipped: storage is broken.');
+    expect(files().length).toBe(before + 1);
+    expect(fs.existsSync(`${response.filename}.json`)).toBe(true);
+  } finally {
+    await worker.evaluate(() => { delete indexedDB.open; });
+  }
+});
+
+test('the diff page shows markup in the article text as literal text and makes no network request', async () => {
+  const first = await archive(`${base}/xss`);
+  expect(first.textChange.status).toBe('first');
+  routes['/xss'][1] = editsPage(XSS_V2);
+  const response = await archive(`${base}/xss`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1 });
+
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', r => requests.push(r.url()));
+  const hitsBefore = hits.length;
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.innerText('#rows')).toContain('<img src=x onerror=window.__xss=1>');
+  expect(await page.locator('img').count()).toBe(0);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(requests.every(u => u.startsWith(`chrome-extension://${extensionId}/`))).toBe(true);
+  expect(hits.length).toBe(hitsBefore);
+  await page.close();
+});
+
+test('the text store keeps at most 500 addresses, dropping the ones saved longest ago', async () => {
+  const popup = await openExtensionPage();
+  const result = await popup.evaluate(async () => {
+    const { getText, putText } = await import(chrome.runtime.getURL('lib/storage.js'));
+    const at = i => new Date(Date.UTC(2000, 0, 1, 0, 0, i)).toISOString(); // older than every real save
+    for (let i = 0; i < 502; i++) await putText({ key: `cap-${i}`, current: { savedAt: at(i) } });
+    const db = await new Promise(r => { const q = indexedDB.open('newsarchive-texts'); q.onsuccess = () => r(q.result); });
+    const count = await new Promise(r => { const q = db.transaction('texts').objectStore('texts').count(); q.onsuccess = () => r(q.result); });
+    db.close();
+    return { count, oldest: await getText('cap-0'), newest: !!(await getText('cap-501')) };
+  });
+  expect(result.count).toBe(500);
+  expect(result.oldest).toBeUndefined();
+  expect(result.newest).toBe(true);
+  await popup.close();
 });

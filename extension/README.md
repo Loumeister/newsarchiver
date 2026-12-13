@@ -48,6 +48,23 @@ A timestamp proves that the file existed, byte for byte, at that time. It does n
 
 Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It finds the article with Mozilla Readability (the library behind Firefox's Reader View); when no article is detected, it shows a best guess with a note saying so. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
 
+### Detecting silent edits
+
+When you save an article you saved before, the popup says in one line whether its article text changed since that earlier save: "First save of this article.", "No change in the extracted article text since <time>.", "Article text changed since <time>: N paragraphs, +a/-b words" with a **Show changes** button, "Article text not found; edits are not tracked for this page.", or "Comparison skipped: <reason>." (the snapshot is saved in every case). If the new text is under half or over twice as long as before, the popup warns that this is probably a paywall, login or cookie view, not an edit. A change that only touches numbers is counted separately but never hidden.
+
+**What is compared.** The article text that Reader Mode also shows, found with Mozilla Readability, only when the page passes its "probably an article" check (a best guess is never compared). The text is split into paragraphs (paragraphs, headings, list items, quotes), normalized (Unicode NFC, whitespace collapsed; digits, case and punctuation are kept), and compared with the previous save of the same address: paragraphs first, then words inside the changed ones. The address is compared without its `#fragment` and without `utm_*`, `fbclid` and `gclid` parameters; any other query counts. **Show changes** opens a page that recomputes the difference from the stored texts, marks removed and added words, and opens the two snapshots (**Open**) for you to look at.
+
+**What is stored, and where.** For each address the extension keeps the texts of the two newest saves (their paragraphs, title, byline, hash, time and the snapshot's file name and download id), for at most 500 addresses; the one saved longest ago is dropped first. They are kept in the extension's own browser storage (IndexedDB `newsarchive-texts`), never sent anywhere and removed when you uninstall the extension. This includes text from pages you were logged in to; the extension cannot read your snapshot files back, so it keeps the text itself. The snapshot, its record and the optional timestamp are unchanged by this feature.
+
+**What it misses or gets wrong.**
+- Captions, tables, embeds and anything Readability does not count as article text are not compared.
+- Live blogs, pages with personalised or rotating text (recommendations, "most read" lists inside the article, ads that are not blocked) report changes that are not edits.
+- An edit made and undone between two saves is not seen; only the two newest saves are compared.
+- A page that fails the article check is not tracked at all, and a different view (paywall, cookie wall, another language or region) can look like an edit or hide one.
+- If the page changes while it is saved, the text is read right after the capture and may differ from the snapshot by a moment.
+
+**Evidence.** The `.mhtml` file and its `.tsr` timestamp are the evidence of what your browser showed. The comparison is a pointer to where to look, not proof of anything, and neither the stored texts nor the diff page are timestamped. After you reinstall the extension, or clear its data, the comparison starts again with "First save of this article."
+
 ### Opening a snapshot
 
 The popup lists the 20 newest snapshots this extension saved, wherever Chrome put them. **Open** opens the file in your default `.mhtml` viewer (Chrome and Edge open it offline, with scripts disabled); **Show in folder** reveals it on disk. The files survive uninstalling the extension and can be backed up like any other file.
@@ -124,13 +141,14 @@ This extension:
 - Does **not** send any data to third-party services when you save a snapshot, except the snapshot's SHA-256 hash to DigiCert or Certum if you turned on **Timestamp new snapshots**. Only **Look up on archive.is** in the popup sends the page's address to archive.is, and only when you click it. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
+- Keeps the article text of your two newest saves of each of up to 500 addresses in the extension's IndexedDB, to detect edits (see [Detecting silent edits](#detecting-silent-edits)); it is removed when you uninstall the extension
 
 ## Permissions explained
 
 | Permission | Why it's needed |
 |------------|----------------|
 | `activeTab` | Access to the current tab when you click the toolbar icon, also if you limited the extension's site access |
-| `scripting` | Scroll the page before capture, start Reader Mode, register the ad-block script |
+| `scripting` | Scroll the page before capture, read its article text, start Reader Mode, register the ad-block script |
 | `pageCapture` | Capture the page as MHTML |
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |
 | `downloads.open` | The popup's **Open** button |
