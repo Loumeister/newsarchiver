@@ -705,7 +705,7 @@ test('a changed article names the paragraphs and words in the popup and offers t
   expect(response.textChange).toMatchObject({ status: 'changed', differentView: false });
   expect(line).toMatch(/^Article text changed since .*: \d+ paragraphs?, \+\d+\/-\d+ words/);
   const [diff] = await Promise.all([context.waitForEvent('page'), popup.click('#text-change button')]);
-  expect(diff.url()).toBe(diffUrl(response.textChange.key));
+  await diff.waitForURL(diffUrl(response.textChange.key)); // a new page reports an empty URL at first
   await diff.close();
   await popup.close();
 });
