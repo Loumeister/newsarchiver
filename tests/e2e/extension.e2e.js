@@ -215,8 +215,9 @@ test('writes a record with address, time and SHA-256 next to the snapshot', asyn
   expect(record.savedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   const popup = await openExtensionPage();
   await popup.waitForSelector('.snapshot-title');
-  expect(await popup.locator('.snapshot-item').count()).toBe(
-    (await worker.evaluate(() => chrome.downloads.search({ filenameRegex: '\\.mhtml$', exists: true, state: 'complete' }))).length);
+  const titles = await popup.locator('.snapshot-title').allTextContents();
+  expect(titles[0]).toBe(record.file.replace(/\.mhtml$/, '').replace(/^\d{4}-\d{2}-\d{2} \d{4} /, ''));
+  expect(titles.filter(t => t.endsWith('.json'))).toEqual([]);
   await popup.close();
 });
 
