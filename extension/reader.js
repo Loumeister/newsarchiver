@@ -39,15 +39,18 @@
     return node;
   }
 
-  /** Run Mozilla Readability on a clone of the page; null when the page is not probably an article, or the libraries fail. */
-  function readabilityArticle() {
+  /**
+   * Run Mozilla Readability on a clone of the page; null when the libraries fail or, if gated,
+   * the page is not probably an article.
+   */
+  function readabilityArticle({ gated = true } = {}) {
     // Readability itself never says "no article" (it falls back to the whole body), so ask isProbablyReaderable first.
     if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') {
       console.warn('Reader Mode: Readability is not loaded; using the built-in heuristic.');
       return null;
     }
     try {
-      if (!isProbablyReaderable(document)) return null;
+      if (gated && !isProbablyReaderable(document)) return null;
       const art = new Readability(document.cloneNode(true)).parse();
       return art && art.content ? art : null;
     } catch (e) {
@@ -63,8 +66,11 @@
     link.href = chrome.runtime.getURL('reader.css');
     document.head.appendChild(link);
 
-    const art = readabilityArticle();
-    const articleEl = art ? null : findArticleBody();
+    const detected = readabilityArticle();
+    const articleEl = detected ? null : findArticleBody();
+    // Last resort when neither finds anything: Readability's own guess, shown as a guess.
+    const art = detected || (articleEl ? null : readabilityArticle({ gated: false }));
+    const guessed = !detected && (art || articleEl);
     const headline = document.querySelector('h1') ||
                      document.querySelector('[class*="headline"]') ||
                      document.querySelector('[class*="title"]');
@@ -94,7 +100,7 @@
       b.textContent = bylineText;
       header.appendChild(b);
     }
-    if (!art) {
+    if (guessed) {
       const n = document.createElement('div');
       n.className = 'reader-note';
       n.textContent = 'No article was detected; showing a best guess.';
