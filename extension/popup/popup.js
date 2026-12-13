@@ -52,7 +52,6 @@ archiveBtn.addEventListener('click', async () => {
 
     if (response.success) {
       showStatus('Snapshot saved.', 'success');
-      await loadSnapshots();
     } else {
       showStatus(`Error: ${response.error}`, 'error');
     }
@@ -60,6 +59,8 @@ archiveBtn.addEventListener('click', async () => {
     showStatus(`Error: ${err.message}`, 'error');
   } finally {
     archiveBtn.disabled = false;
+    // Also after an error: "Snapshot saved, but its record could not be written" still saved a file.
+    await loadSnapshots();
   }
 });
 

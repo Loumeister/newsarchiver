@@ -57,6 +57,8 @@ const routes = {
   '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
   '/big.bmp': ['image/bmp', BIG],
+  // Changes its address and title once it is scrolled, as infinite-scroll news pages do.
+  '/moving': ['text/html', '<!doctype html><title>Moving page</title><p>Part one</p><div style="height:4000px"></div><script>addEventListener("scroll", () => { history.replaceState(null, "", "/moving?part=2"); document.title = "Moving page, part 2"; }, { once: true });</script>'],
   '/reader': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Reader fixture</title></head><body>
 <nav>Site navigation</nav><h1>Reader headline</h1>
 <article><p>Reader article text.</p><p id="handler" onclick="window.ran = 1">Second paragraph.</p><script>window.ran = 0;</script></article>
@@ -219,6 +221,13 @@ test('writes a record with address, time and SHA-256 next to the snapshot', asyn
   expect(titles[0]).toBe(record.file.replace(/\.mhtml$/, '').replace(/^\d{4}-\d{2}-\d{2} \d{4} /, ''));
   expect(titles.filter(t => t.endsWith('.json'))).toEqual([]);
   await popup.close();
+});
+
+test('the record names the address and title the page had when it was captured', async () => {
+  const response = await archive(`${base}/moving`);
+  expect(response.success).toBe(true);
+  const record = JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8'));
+  expect(record).toMatchObject({ url: `${base}/moving?part=2`, title: 'Moving page, part 2', file: path.basename(response.filename) });
 });
 
 test('saves a page whose title has ~ and invisible format characters', async () => {
