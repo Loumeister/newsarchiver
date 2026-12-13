@@ -50,7 +50,7 @@ Click **Reader Mode** in the popup to show the article text of the current page 
 
 ### Detecting silent edits
 
-When you save an article you saved before, the popup says in one line whether its article text changed since that earlier save: "First save of this article.", "No change in the extracted article text since <time>.", "Article text changed since <time>: N paragraphs, +a/-b words" with a **Show changes** button, "Article text not found; edits are not tracked for this page.", or "Comparison skipped: <reason>." (the snapshot is saved in every case). If the new text is under half or over twice as long as before, the popup warns that this is probably a paywall, login or cookie view, not an edit. A change that only touches numbers is counted separately but never hidden.
+When you save an article you saved before, the popup says in one line whether its article text changed since that earlier save: "No earlier text of this article is stored to compare with.", "No change in the extracted article text since <time>.", "Article text changed since <time>: N paragraphs, +a/-b words" with a **Show changes** button, "Article text not found; edits are not tracked for this page.", or "Comparison skipped: <reason>." (the snapshot is saved in every case). If the new text is under half or over twice as long as before, the popup warns that this is probably a paywall, login or cookie view, not an edit. A change that only touches numbers is counted separately but never hidden.
 
 **What is compared.** The article text that Reader Mode also shows, found with Mozilla Readability, only when the page passes its "probably an article" check (a best guess is never compared). The text is split into paragraphs (paragraphs, headings, list items, quotes), normalized (Unicode NFC, whitespace collapsed; digits, case and punctuation are kept), and compared with the previous save of the same address: paragraphs first, then words inside the changed ones. The address is compared without its `#fragment` and without `utm_*`, `fbclid` and `gclid` parameters; any other query counts. **Show changes** opens a page that recomputes the difference from the stored texts, marks removed and added words, and opens the two snapshots (**Open**) for you to look at.
 
@@ -63,7 +63,7 @@ When you save an article you saved before, the popup says in one line whether it
 - A page that fails the article check is not tracked at all, and a different view (paywall, cookie wall, another language or region) can look like an edit or hide one.
 - If the page changes while it is saved, the text is read right after the capture and may differ from the snapshot by a moment.
 
-**Evidence.** The `.mhtml` file and its `.tsr` timestamp are the evidence of what your browser showed. The comparison is a pointer to where to look, not proof of anything, and neither the stored texts nor the diff page are timestamped. After you reinstall the extension, or clear its data, the comparison starts again with "First save of this article."
+**Evidence.** The `.mhtml` file and its `.tsr` timestamp are the evidence of what your browser showed. The comparison is a pointer to where to look, not proof of anything, and neither the stored texts nor the diff page are timestamped. After you reinstall the extension, or clear its data, the comparison starts again with "No earlier text of this article is stored to compare with."
 
 ### Opening a snapshot
 

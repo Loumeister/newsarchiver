@@ -100,7 +100,6 @@ const routes = {
   '/xss': ['text/html', editsPage(XSS_V1)],
 };
 
-
 let tsaReply = () => null;
 let server, tsaServer, tsaHits, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
 

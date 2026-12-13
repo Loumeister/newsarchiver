@@ -79,7 +79,7 @@ function showTextChange(tc) {
   if (!tc) return;
   const since = tc.since && new Date(tc.since).toLocaleString();
   let text, type = 'info';
-  if (tc.status === 'first') text = 'First save of this article.';
+  if (tc.status === 'first') text = 'No earlier text of this article is stored to compare with.';
   else if (tc.status === 'unchanged') text = `No change in the extracted article text since ${since}.`;
   else if (tc.status === 'not-tracked') text = 'Article text not found; edits are not tracked for this page.';
   else if (tc.status === 'unavailable') [text, type] = [`Comparison skipped: ${tc.reason}.`, 'error'];
