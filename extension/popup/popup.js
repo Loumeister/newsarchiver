@@ -69,8 +69,8 @@ archiveBtn.addEventListener('click', async () => {
     archiveBtn.disabled = false;
     // Also after an error: "Snapshot saved, but its record could not be written" still saved a file.
     await loadSnapshots();
-    // The save may have stored this article's text; an earlier "cleared" line no longer holds.
-    textsResult.className = 'status';
+    // The save may have stored this article's text; an earlier "cleared" line no longer holds (an error line still does).
+    if (textsResult.classList.contains('success')) textsResult.className = 'status';
     await loadTexts();
   }
 });
@@ -244,6 +244,7 @@ document.getElementById('texts-yes').addEventListener('click', async () => {
   textCount = 0;
   textsResult.textContent = 'Stored article texts cleared.';
   textsResult.className = 'status visible success';
+  askClear(false); // answered: the recount must not reopen it
   await loadTexts();
   textsText.focus(); // Clear is hidden now; keep focus on a visible element
 });
