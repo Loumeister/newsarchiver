@@ -24,11 +24,29 @@ Next to each snapshot the extension writes a record, `<snapshot file name>.json`
 
 The record shows that the file is unchanged since the record was written: hash the snapshot and compare. It does not prove what the publisher served, and anyone who holds both files can rewrite the record. Snapshots saved by earlier versions of the extension have no record.
 
-The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. The extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
+The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. Unless you turn on [timestamps](#timestamping-new-snapshots), the extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
+
+### Timestamping new snapshots
+
+The popup has a **Timestamp new snapshots** checkbox, off by default; the choice is remembered. When it is on, after the record is written the extension sends an [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161) timestamp request to DigiCert (`http://timestamp.digicert.com`) and, only if that gives no acceptable response, to Certum (`http://time.certum.pl`). The request holds the snapshot's SHA-256 hash and nothing else: not the page address, the title or the page. The authority's IP-level view of you (your address, the time) is what any web request shows.
+
+The response is saved next to the snapshot as `<snapshot file name>.tsr`. The extension accepts a response only if its status is "granted" and it contains the snapshot's hash; it does not check the authority's signature. If no authority gives an acceptable response, the snapshot and its record stay, no `.tsr` is written, and the save reports `Snapshot saved, but it could not be timestamped: <reason>`. Snapshots saved while the option was off are not timestamped later.
+
+To verify a snapshot offline (needs OpenSSL), get the authority's root certificate from its own site (DigiCert Trusted Root G4 for DigiCert, Certum Trusted Network CA 2 for Certum), convert it to PEM (`openssl x509 -inform DER -in root.crt -out root.pem`), and run:
+
+```
+openssl ts -verify -data 'SNAPSHOT.mhtml' -in 'SNAPSHOT.mhtml.tsr' -CAfile root.pem
+```
+
+`Verification: OK` means the authority signed that this hash existed at the time in the timestamp (`openssl ts -reply -in 'SNAPSHOT.mhtml.tsr' -text` shows it). This works without this extension and without network access. Both authorities include their intermediate certificates in the response, so `-untrusted` is not needed.
+
+The command checks the authority's certificates as of today, so once they expire (years from now) it reports `certificate has expired` even for a genuine timestamp. Then add `-attime` with the time in the timestamp as seconds since 1 January 1970 UTC, for example `-attime 1797184276` for 13 Dec 2026 17:51:16 UTC, to check the certificates as they were when the timestamp was made.
+
+A timestamp proves that the file existed, byte for byte, at that time. It does not prove what the publisher served: the page you saved is what your browser showed you, and the timestamp says nothing about whether the publisher's page was authentic or complete.
 
 ### Reader Mode
 
-Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
+Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It finds the article with Mozilla Readability (the library behind Firefox's Reader View); when no article is detected, it shows a best guess with a note saying so. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
 
 ### Opening a snapshot
 
@@ -62,7 +80,7 @@ If you are **already logged in**, the snapshot contains what your browser shows.
 ## Privacy
 
 This extension:
-- Does **not** send any data to third-party services when you save a snapshot. Only **Look up on archive.is** in the popup sends the page's address to archive.is, and only when you click it. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
+- Does **not** send any data to third-party services when you save a snapshot, except the snapshot's SHA-256 hash to DigiCert or Certum if you turned on **Timestamp new snapshots**. Only **Look up on archive.is** in the popup sends the page's address to archive.is, and only when you click it. Scrolling only lets the page load what it would load if you scrolled it yourself (which can include third-party embeds)
 - Does **not** collect analytics or telemetry
 - Writes snapshots to your Downloads folder; older snapshots stay in the browser's IndexedDB until you export them
 

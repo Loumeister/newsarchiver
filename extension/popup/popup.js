@@ -21,7 +21,7 @@ readerBtn.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) throw new Error('No active tab found');
     // reader.js starts itself when injected
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'reader.js'] });
     showStatus('Reader mode activated.', 'success');
   } catch (err) {
     showStatus(`Error: ${err.message}`, 'error');
@@ -29,6 +29,11 @@ readerBtn.addEventListener('click', async () => {
     readerBtn.disabled = false;
   }
 });
+
+// ── Timestamp option: off unless the user turns it on ─────────────────────
+const timestampOpt = document.getElementById('timestamp-opt');
+chrome.storage.local.get({ timestampNewSnapshots: false }).then(r => { timestampOpt.checked = r.timestampNewSnapshots; });
+timestampOpt.addEventListener('change', () => chrome.storage.local.set({ timestampNewSnapshots: timestampOpt.checked }));
 
 // ── Save Snapshot ─────────────────────────────────────────────────────────
 archiveBtn.addEventListener('click', async () => {

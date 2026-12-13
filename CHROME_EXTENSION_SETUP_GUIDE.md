@@ -193,9 +193,11 @@ When a new version of the extension is released:
 
 1. Download the latest files from GitHub (repeat Step 1)
 2. Extract the new ZIP file (repeat Step 2)
-3. Go to `chrome://extensions`
-4. Find the **newsarchive** extension
-5. Click the **reload icon** (circular arrow ↻) on the extension's card — or remove the old version and load the new one using **"Load unpacked"** (Step 5)
+3. Copy the contents of the new `extension` folder over the `extension` folder you loaded in Step 5, replacing the old files
+4. Go to `chrome://extensions`
+5. Find the **newsarchive** extension and click the **reload icon** (circular arrow ↻) on its card
+
+**Do not remove the extension to update it.** Removing it deletes any older snapshots stored in the extension that you have not exported. If the popup shows "N older snapshots stored in the extension", click **"Export all"** first (see "Exporting Older Snapshots").
 
 ---
 
@@ -214,7 +216,7 @@ This removes the extension and its settings. Your saved `.mhtml` files in `Downl
 
 ## Privacy and Safety
 
-- When you save a page, the extension sends nothing to other services. Scrolling only lets the page load what it would load anyway
+- Unless you turn on timestamps (see [extension/README.md](extension/README.md#timestamping-new-snapshots)), when you save a page the extension sends nothing to other services. Scrolling only lets the page load what it would load anyway
 - It does **not** track you or collect any analytics
 - It only saves a page when you click **"Save snapshot"**
 - Saved pages are files in your Downloads folder

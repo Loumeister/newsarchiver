@@ -30,6 +30,35 @@
     return best;
   }
 
+  /** Remove scripts and inline handlers from a node so none of the page's code runs again. */
+  function stripActive(node) {
+    node.querySelectorAll('script').forEach(s => s.remove());
+    for (const el of [node, ...node.querySelectorAll('*')]) {
+      for (const { name } of [...el.attributes]) if (name.toLowerCase().startsWith('on')) el.removeAttribute(name);
+    }
+    return node;
+  }
+
+  /**
+   * Run Mozilla Readability on a clone of the page; null when the libraries fail or, if gated,
+   * the page is not probably an article.
+   */
+  function readabilityArticle({ gated = true } = {}) {
+    // Readability itself never says "no article" (it falls back to the whole body), so ask isProbablyReaderable first.
+    if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') {
+      console.warn('Reader Mode: Readability is not loaded; using the built-in heuristic.');
+      return null;
+    }
+    try {
+      if (gated && !isProbablyReaderable(document)) return null;
+      const art = new Readability(document.cloneNode(true)).parse();
+      return art && art.content ? art : null;
+    } catch (e) {
+      console.warn('Reader Mode: Readability failed; using the built-in heuristic.', e);
+      return null;
+    }
+  }
+
   /** Inject reader.css and render a clean reading layout over the page. */
   function activateReaderMode() {
     const link = document.createElement('link');
@@ -37,7 +66,11 @@
     link.href = chrome.runtime.getURL('reader.css');
     document.head.appendChild(link);
 
-    const articleEl = findArticleBody();
+    const detected = readabilityArticle();
+    const articleEl = detected ? null : findArticleBody();
+    // Last resort when neither finds anything: Readability's own guess, shown as a guess.
+    const art = detected || (articleEl ? null : readabilityArticle({ gated: false }));
+    const guessed = !detected && (art || articleEl);
     const headline = document.querySelector('h1') ||
                      document.querySelector('[class*="headline"]') ||
                      document.querySelector('[class*="title"]');
@@ -53,17 +86,25 @@
 
     const header = document.createElement('div');
     header.className = 'reader-header';
-    if (headline) {
+    const headlineText = art ? art.title : headline && headline.textContent.trim();
+    const bylineText = art ? art.byline : byline && byline.textContent.trim();
+    if (headlineText) {
       const h = document.createElement('h1');
       h.className = 'reader-headline';
-      h.textContent = headline.textContent.trim();
+      h.textContent = headlineText;
       header.appendChild(h);
     }
-    if (byline) {
+    if (bylineText) {
       const b = document.createElement('div');
       b.className = 'reader-byline';
-      b.textContent = byline.textContent.trim();
+      b.textContent = bylineText;
       header.appendChild(b);
+    }
+    if (guessed) {
+      const n = document.createElement('div');
+      n.className = 'reader-note';
+      n.textContent = 'No article was detected; showing a best guess.';
+      header.appendChild(n);
     }
     if (dateEl) {
       const d = document.createElement('div');
@@ -82,14 +123,12 @@
 
     const bodyDiv = document.createElement('div');
     bodyDiv.className = 'reader-body';
-    if (articleEl) {
-      // A copy of the article without scripts or inline handlers, so none of the page's code runs again.
-      const copy = articleEl.cloneNode(true);
-      copy.querySelectorAll('script').forEach(s => s.remove());
-      for (const el of [copy, ...copy.querySelectorAll('*')]) {
-        for (const { name } of [...el.attributes]) if (name.toLowerCase().startsWith('on')) el.removeAttribute(name);
-      }
-      bodyDiv.append(...copy.childNodes);
+    if (art) {
+      // Parsed into an inert document, so nothing in it runs before it is stripped and adopted.
+      const doc = new DOMParser().parseFromString(art.content, 'text/html');
+      bodyDiv.append(...stripActive(doc.body).childNodes);
+    } else if (articleEl) {
+      bodyDiv.append(...stripActive(articleEl.cloneNode(true)).childNodes);
     } else {
       bodyDiv.innerHTML = '<p><em>Could not extract article body.</em></p>';
     }

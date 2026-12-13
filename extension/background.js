@@ -6,6 +6,7 @@
 
 import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
+import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
 
 // Listen for messages from the popup
@@ -91,13 +92,26 @@ async function captureMhtml(tabId) {
   }
 }
 
+// shortcut: in memory, so a save that dies with the service worker frees its tab; persist it if saves ever outlive the worker.
+const saving = new Set(); // tabs with a save in progress
+
 /**
- * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
+ * Save the tab as MHTML in Downloads/newsarchive. Unless timestamps are on, the extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
 async function handleArchive(tabId) {
+  if (saving.has(tabId)) throw new Error('Already saving this tab.');
+  saving.add(tabId);
+  try {
+    return await archiveTab(tabId);
+  } finally {
+    saving.delete(tabId);
+  }
+}
+
+async function archiveTab(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!/^https?:\/\//i.test(tab.url || '')) {
     throw new Error('Only http(s) pages can be saved.');
@@ -105,8 +119,17 @@ async function handleArchive(tabId) {
   // The download would land in the regular profile's history and outlive the Incognito session.
   if (tab.incognito) throw new Error('Saving from an Incognito window is not supported.');
 
+  // Checked again after the capture: the popup can turn Reader Mode on while the page is scrolled.
+  const refuseReader = async () => {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId }, func: () => !!document.getElementById('reader-root'),
+    });
+    if (result) throw new Error('Exit Reader Mode before saving.');
+  };
+  await refuseReader();
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);
+  await refuseReader();
   // A page can change its address and title while it is scrolled (history.pushState), so describe what was captured.
   const shown = await chrome.tabs.get(tabId);
 
@@ -117,8 +140,9 @@ async function handleArchive(tabId) {
 
   const { id, filename } = await saveFile(mhtml, `newsarchive/${stamp} ${title}.mhtml`);
   const file = filename.split(/[\\/]/).pop();
+  let record;
   try {
-    const record = await buildRecord({
+    record = await buildRecord({
       url: shown.url, title: shown.title, savedAt: d, file,
       bytes: new Uint8Array(await mhtml.arrayBuffer()),
       extensionVersion: chrome.runtime.getManifest().version,
@@ -129,6 +153,17 @@ async function handleArchive(tabId) {
     if (saved.filename !== `${filename}.json`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
   } catch (err) {
     throw new Error(`Snapshot saved, but its record could not be written: ${err.message}`);
+  }
+
+  // Opt-in (popup checkbox): only the snapshot's SHA-256 is sent, to the authorities in lib/timestamp.js.
+  if ((await chrome.storage.local.get({ timestampNewSnapshots: false })).timestampNewSnapshots) {
+    try {
+      const tsr = await requestTimestamp(JSON.parse(record).sha256);
+      const saved = await saveFile(new Blob([tsr], { type: 'application/timestamp-reply' }), `newsarchive/${file}.tsr`, 'overwrite');
+      if (saved.filename !== `${filename}.tsr`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
+    } catch (err) {
+      throw new Error(`Snapshot saved, but it could not be timestamped: ${err.message}`);
+    }
   }
   return { downloadId: id, filename };
 }
