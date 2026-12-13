@@ -11,8 +11,7 @@
     "downloads",
     "downloads.open",
     "offscreen",
-    "pageCapture",
-    "declarativeNetRequest"
+    "pageCapture"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -21,24 +20,6 @@
     {
       "resources": ["reader.css"],
       "matches": ["<all_urls>"]
-    }
-  ],
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "adblock",
-        "enabled": true,
-        "path": "adblock/network_rules.json"
-      }
-    ]
-  },
-  "content_scripts": [
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["adblock/cosmetic.js"],
-      "run_at": "document_start",
-      "all_frames": true,
-      "world": "ISOLATED"
     }
   ],
   "background": {
@@ -58,7 +39,6 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "options_page": "options/options.html",
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; frame-src 'self' blob:"
   }

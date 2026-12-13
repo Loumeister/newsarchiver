@@ -86,3 +86,7 @@ Limits that remain: the snapshot is only as complete as the page at the moment o
 1. MHTML capture, saving and listing in the extension, the legacy export, and a fixture-based end-to-end test that runs without network.
 2. Remove the server and the custom pipeline; update README and setup guide. Server snapshots already under `data/` stay on disk; the PR documents how to keep or export them.
 3. Remove the bypass paths and site handlers; optionally add the explicit archive.today action.
+
+## Update
+
+The ad blocker from #22 was removed in #42; use uBlock Origin Lite instead.

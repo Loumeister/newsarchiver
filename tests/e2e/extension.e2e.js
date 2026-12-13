@@ -378,3 +378,12 @@ test('the extension has no archive.* access and no bypass action, and saving con
   }
   expect(requested.filter(u => !u.startsWith(base) && !/^(chrome-extension|data|blob|about):/.test(u))).toEqual([]);
 });
+
+test('the extension has no ad blocker: no declarativeNetRequest, no content scripts, and saving works', async () => {
+  const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
+  expect(manifest.permissions).not.toContain('declarativeNetRequest');
+  expect(manifest).not.toHaveProperty('declarative_net_request');
+  expect(manifest.content_scripts).toBeUndefined();
+  expect(await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).toEqual([]);
+  expect((await archive(`${base}/article`)).success).toBe(true);
+});

@@ -40,50 +40,9 @@ Known limits of Chrome's MHTML: web fonts fall back to system fonts, some web-co
 
 Snapshots saved by earlier versions live in the extension's browser storage. If there are any, the popup shows "N older snapshots stored in the extension" with an **Export all** button. Export writes to `Downloads/newsarchive/legacy/`, per snapshot, `<id> <title>.html` (the stored HTML, unchanged), `<id> <title>-screenshot.png` and the fetched asset files in `<id>-assets/`, plus one `index.json` with every snapshot's metadata and file names. The popup reports every file that failed to download; exporting again rewrites the same files, so a retry completes an incomplete export without copies. Nothing is deleted, and the old viewer keeps working (**View** in the popup's list).
 
-## Settings
+## Ad-free snapshots
 
-Click **Settings** at the bottom of the popup (or right-click the extension icon → Options) to access:
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Block ads & trackers | On | Drop known ad/tracker requests at the network level and hide ad slots on the page. Cleaner browsing and cleaner snapshots. |
-| Ad-block allowlist | _empty_ | Domains (one per line) where ad blocking is turned off, including their subdomains. |
-
-## Ad & tracker blocking
-
-The extension ships a built-in ad/tracker blocker, adapted from the
-[medoxisto/ad-blocker-chrome-extension](https://github.com/medoxisto/ad-blocker-chrome-extension)
-design. It runs in two layers, both kicking in at `document_start` so blocking
-happens *before* the page's own scripts execute:
-
-1. **Network layer** — a static [`declarativeNetRequest`](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest)
-   ruleset (`adblock/network_rules.json`) drops requests to known ad, analytics,
-   and tracker domains (Google Ads, Taboola/Outbrain, Criteo, Scorecard, Hotjar,
-   social pixels, and more).
-
-2. **Content layer** — two content scripts, mirroring the upstream MAIN/ISOLATED
-   split:
-   - `adblock/scriptlets.js` (**MAIN world**) installs quiet no-op stubs for ad
-     SDKs (`googletag`, `adsbygoogle`) and common anti-adblock detectors
-     (`FuckAdBlock`, `BlockAdBlock`, `canRunAds`, …) so pages render their
-     article instead of an "ad blocker detected" wall. It never removes page
-     content. It is registered dynamically (`chrome.scripting`) at
-     `document_start` so the toggle and allowlist can govern it — it is
-     unregistered when blocking is off and excluded (`excludeMatches`) on
-     allowlisted hosts.
-   - `adblock/cosmetic.js` (**ISOLATED world**) hides ad/widget containers with
-     an injected stylesheet ("hide first") and strips late-injected ad nodes via
-     a short-lived `MutationObserver`. Selectors are conservative (named ad
-     slots, not bare `ad` substrings) so article content is never hidden.
-
-Because trackers and ad iframes never load, **archive snapshots come out
-cleaner and capture faster**.
-
-Blocking is on by default. Toggle it off globally, or add specific domains to
-the **allowlist**, in Settings. Allowlisting a host fully re-enables ads on that
-site (and its subdomains): a high-priority dynamic `allow` rule undoes the
-network blocks, the cosmetic layer pulls its stylesheet back out, and the
-MAIN-world scriptlet is excluded from the page entirely.
+The extension has no ad blocker. For snapshots without ads, install [uBlock Origin Lite](https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh). It filters the page you see, and the snapshot is a capture of that page, so a snapshot reflects that extension's filtering. The snapshot record does not note whether a blocker was active.
 
 ## How it works
 
@@ -112,11 +71,10 @@ This extension:
 | Permission | Why it's needed |
 |------------|----------------|
 | `activeTab` | Access to the current tab when you click the toolbar icon, also if you limited the extension's site access |
-| `scripting` | Scroll the page before capture, start Reader Mode, register the ad-block script |
+| `scripting` | Scroll the page before capture and start Reader Mode |
 | `pageCapture` | Capture the page as MHTML |
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |
 | `downloads.open` | The popup's **Open** button |
 | `offscreen` | A hidden helper page that hands the saved file to Chrome as a `blob:` URL, so its content is not kept in the download history |
-| `storage` | Store your settings |
-| `declarativeNetRequest` | Block ad/tracker requests |
-| `<all_urls>` | Page access for saving, Reader Mode and the ad blocker |
+| `storage` | Remove settings of older versions; keep the progress of the legacy export |
+| `<all_urls>` | Page access for saving, and Reader Mode |
