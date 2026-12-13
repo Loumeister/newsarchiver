@@ -361,6 +361,26 @@ test('saving is refused in Reader Mode and while the same tab is already being s
   await page.close();
 });
 
+test('saving is refused when Reader Mode is turned on while the page is being scrolled', async () => {
+  const url = `${base}/article`;
+  const page = await context.newPage();
+  await page.goto(url, { waitUntil: 'load' });
+  const { popup, send } = await archiveOpen(url);
+  const before = files().length;
+
+  const saving = send();
+  // Scrolling starts only after the first Reader Mode check, so only the check after the capture can refuse.
+  await page.waitForFunction(() => window.scrollY > 0);
+  await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+  }, url);
+  expect(await saving).toMatchObject({ success: false, error: 'Exit Reader Mode before saving.' });
+  expect(files().length).toBe(before);
+  await popup.close();
+  await page.close();
+});
+
 test('the extension has no archive.* access and no bypass action, and saving contacts only the page origin', async () => {
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.host_permissions).toEqual(['<all_urls>']);

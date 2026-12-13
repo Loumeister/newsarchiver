@@ -242,13 +242,17 @@ async function archiveTab(tabId) {
   // The download would land in the regular profile's history and outlive the Incognito session.
   if (tab.incognito) throw new Error('Saving from an Incognito window is not supported.');
 
-  const [{ result: reading }] = await chrome.scripting.executeScript({
-    target: { tabId }, func: () => !!document.getElementById('reader-root'),
-  });
-  if (reading) throw new Error('Exit Reader Mode before saving.');
-
+  // Checked again after the capture: the popup can turn Reader Mode on while the page is scrolled.
+  const refuseReader = async () => {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId }, func: () => !!document.getElementById('reader-root'),
+    });
+    if (result) throw new Error('Exit Reader Mode before saving.');
+  };
+  await refuseReader();
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);
+  await refuseReader();
 
   const d = new Date();
   const p = n => String(n).padStart(2, '0');

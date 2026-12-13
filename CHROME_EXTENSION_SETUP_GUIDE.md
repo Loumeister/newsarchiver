@@ -195,7 +195,7 @@ When a new version of the extension is released:
 
 1. Download the latest files from GitHub (repeat Step 1)
 2. Extract the new ZIP file (repeat Step 2)
-3. Copy the new files over the files in the **same folder** you loaded the extension from, replacing the old ones
+3. Copy the contents of the new `extension` folder over the `extension` folder you loaded in Step 5, replacing the old files
 4. Go to `chrome://extensions`
 5. Find the **newsarchive** extension and click the **reload icon** (circular arrow ↻) on its card
 
