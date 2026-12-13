@@ -99,3 +99,10 @@ test('a file over the size limit is refused by name', () => {
   expect(() => checkSize('big.mhtml', MAX_BYTES)).not.toThrow();
   expect(() => checkSize('big.mhtml', MAX_BYTES + 1)).toThrow('big.mhtml is 64.0 MB, over the 64 MB limit');
 });
+
+test('the code that reads the files does not touch the extension storage', () => {
+  const ext = path.join(__dirname, '../extension');
+  for (const f of ['lib/mhtml.js', 'viewer/compare.js', 'viewer/compare.html', 'viewer/snapshot-text.js', 'viewer/diff-view.js']) {
+    expect(fs.readFileSync(path.join(ext, f), 'utf8')).not.toMatch(/chrome\.storage|indexedDB|lib\/storage\.js/);
+  }
+});

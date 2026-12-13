@@ -238,3 +238,7 @@ a:hover {
   display: block;
   color: #8b949e;
 }
+
+.footer a + a {
+  margin-left: 12px;
+}
