@@ -39,11 +39,11 @@ async function show() {
   document.getElementById('versions').append(version('Earlier save', row.previous), version('Later save', row.current));
   const diff = diffParagraphs(row.previous.paragraphs, row.current.paragraphs);
   message.textContent = diff.paragraphs ? `${diff.paragraphs} paragraph${diff.paragraphs === 1 ? '' : 's'} changed, +${diff.added}/-${diff.removed} words.` : 'No change in the extracted article text.';
-  // The headline is the first compared paragraph (background.js); unchanged, it is shown as a heading, not as body text.
-  const [headline] = normalizeParagraphs([row.current.title || '']);
+  // The title and the page's h1 are the first compared paragraphs (background.js); unchanged, they are shown as headings, not as body text.
+  const headings = normalizeParagraphs([row.current.title || '', row.current.headline || '']);
   const rows = document.getElementById('rows');
   for (const r of diff.rows) {
-    if (r.kind === 'same') rows.append(el('p', r === diff.rows[0] && r.text === headline ? 'headline' : 'same', r.text));
+    if (r.kind === 'same') rows.append(el('p', diff.rows.indexOf(r) < headings.length && headings.includes(r.text) ? 'headline' : 'same', r.text));
     else if (r.kind === 'changed') {
       const box = el('div', 'para changed');
       box.append(runs(r.old, 'del'), runs(r.new, 'ins'));

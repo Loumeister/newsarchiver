@@ -247,12 +247,13 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    // The headline is compared as the first paragraph (Readability leaves the h1 that repeats it out of the content).
-    const paragraphs = article && normalizeParagraphs([article.title || '', ...article.paragraphs]);
+    // The title and the page's own h1 (when it differs) come first: Readability leaves out the h1 that resembles the title.
+    const body = article && normalizeParagraphs(article.paragraphs);
+    const paragraphs = article && [...new Set(normalizeParagraphs([article.title || '', article.headline || '']))].filter(h => !body.includes(h)).concat(body);
     if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;
-    const current = { ...saved, title: article.title, byline: article.byline, paragraphs, sha256: await textHash(paragraphs) };
+    const current = { ...saved, title: article.title, headline: article.headline, byline: article.byline, paragraphs, sha256: await textHash(paragraphs) };
     await putText({ key, current, previous });
     if (!previous) return { status: 'first', key };
     if (previous.sha256 === current.sha256) return { status: 'unchanged', key, since: previous.savedAt };
