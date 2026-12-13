@@ -3,7 +3,10 @@
  * Runs in the service worker, so no URL.createObjectURL here (see saveFile).
  */
 
-/** Make a string safe as a file name on Windows, macOS and Linux (max `max` characters). */
+// File systems limit a name to 255 bytes; 150 leaves room for the date prefix, Chrome's " (n)" and the extension.
+const MAX_BYTES = 150;
+
+/** Make a string safe as a file name on Windows, macOS and Linux (max `max` characters and 150 UTF-8 bytes). */
 export function sanitizeFilename(str, max = 80) {
   const clean = String(str || '')
     // chrome.downloads rejects `~` and format characters (ZWJ in emoji, LRM/RLM, soft hyphen).
@@ -11,7 +14,15 @@ export function sanitizeFilename(str, max = 80) {
     .replace(/[\x00-\x1f\x7f<>:"/\\|?*]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return [...clean].slice(0, max).join('').replace(/[. ]+$/, '');
+  const enc = new TextEncoder();
+  let bytes = 0;
+  const kept = [];
+  for (const ch of clean) { // by code point, so no character or surrogate pair is split
+    bytes += enc.encode(ch).length;
+    if (kept.length >= max || bytes > MAX_BYTES) break;
+    kept.push(ch);
+  }
+  return kept.join('').replace(/[. ]+$/, '');
 }
 
 // Chrome flags other downloads as dangerous and waits for the user, who is not there.
