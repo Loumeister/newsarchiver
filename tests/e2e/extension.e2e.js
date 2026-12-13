@@ -1278,15 +1278,16 @@ test('a stylesheet that is not in the file stops the reading, and hidden text ne
 
 // Hand-made files (tests/fixtures/mhtml/crafted) whose page hides the sentence with HIDDEN<NAME> in it. Each one that is
 // read hides it in a way that a stylesheet Chrome ignores, an @import condition, a <noscript>, an @charset or a decoy
-// part at the address without the page's <base href> could undo. The import-* ones that are refused hide it with a
-// stylesheet imported in a form that Chrome reads but the rewrite of addresses does not, or import it 25 or 10 times a level.
+// part at the address without the page's <base href> could undo, or keeps it in a shadow root, whose text is not
+// article text. The import-* ones that are refused hide it with a stylesheet imported in a form that Chrome reads but
+// the rewrite of addresses does not, or import it 25 or 10 times a level; shadow-hosts hides it with shadow roots.
 const CRAFTED = path.join(__dirname, '../fixtures/mhtml/crafted');
 const marker = name => `HIDDEN${name.replace(/\W/g, '').toUpperCase()}`;
 
 test('text a hand-made file hides never shows, and a file that cannot be read faithfully is refused by name', async () => {
   const fixture = name => ({ name, file: path.join(CRAFTED, `${name}.mhtml`), hidden: marker(name) });
   const read = ['alternate-stylesheet', 'disabled-link', 'link-type', 'late-import', 'import-supports', 'import-layer',
-    'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import'].map(fixture);
+    'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import', 'shadow-no-light-text'].map(fixture);
   // A stylesheet of 3 MB, over the 2 MB that Chrome allows some URLs, still applies from its data: address.
   const big = { ...fixture('charset-utf16'), name: 'big-stylesheet' };
   big.file = craft(big.file, 'big-stylesheet.mhtml', t => t.replace('@charset "utf-16";', '.pad { color: red }\n'.repeat(160000)));
@@ -1299,6 +1300,7 @@ test('text a hand-made file hides never shows, and a file that cannot be read fa
       [name, 'the stylesheet http://127.0.0.1:1/a.css did not load from the file, so the page cannot be read faithfully (text it hides could show)'])),
     'import-fan-out': 'the page rebuilt from the file would be over 128 MB (it uses a stylesheet or image many times, and each use is a copy), so it is not read',
     'import-wide': "the page's stylesheets import other stylesheets more than 1000 times in all (each use of a stylesheet counts), so it is not read",
+    'shadow-hosts': 'the page has text inside an element with a shadow root (<news-open>), which decided what of that text showed and is not kept in the file, so text it hides could show',
   };
   const problems = [];
   for (const { name, file, hidden } of [...read, ...Object.keys(refused).map(fixture)]) {
@@ -1314,6 +1316,7 @@ test('text a hand-made file hides never shows, and a file that cannot be read fa
       frame: await page.locator('#frame-earlier iframe').evaluateAll(f => f.map(x => x.contentDocument.body.innerText).join('')),
     };
     for (const [where, text] of Object.entries(seen)) if (text.includes(hidden)) problems.push(`${name}: the hidden text shows in ${where}`);
+    if (await page.locator('#frame-earlier iframe').evaluateAll(f => f.some(x => [...x.contentDocument.querySelectorAll('*')].some(e => e.shadowRoot)))) problems.push(`${name}: a shadow root was attached`);
     const error = await page.locator('#slot-earlier .error').allInnerTexts();
     if (refused[name]) {
       if (error[0] !== `${name}.mhtml: ${refused[name]}`) problems.push(`${name}: error ${JSON.stringify(error)}`);

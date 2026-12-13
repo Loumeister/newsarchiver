@@ -35,8 +35,8 @@ const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the
  * changes; one that is not in the file stops the reading like any other).
  * @returns {{ html: string, base: string, locations: Map<string, string> }} `base` is the page's base URL and
  *   `locations` gives the address in the file of each stylesheet data: address
- * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters or its stylesheets
- *   would hold over MAX_IMPORTS @import rules
+ * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its stylesheets
+ *   would hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
  */
 export function selfContainedHtml({ main, parts }) {
   const sheets = new Map(), images = new Map(), locations = new Map();
@@ -99,6 +99,18 @@ export function selfContainedHtml({ main, parts }) {
   if (html !== main.html && /<\/?noframes[\t\n\f\r />]/i.test(main.html)) throw new Error('the page has both <noscript> and <noframes>, so what it hides cannot be told apart safely');
   const doc = new DOMParser().parseFromString(html, 'text/html'); // inert: nothing in it loads or runs
   doc.querySelectorAll('noframes').forEach(n => n.remove());
+  // Chrome saves each shadow root as an inert <template shadowmode> in its host. The shadow root decided which of the
+  // host's own text showed, with styles the file may not hold (adoptedStyleSheets), so a host with text is refused, and
+  // no template becomes a shadow root here; a template's own content is never read.
+  for (const t of doc.querySelectorAll('template[shadowmode], template[shadowrootmode]')) {
+    if (/\S/.test(t.parentElement.textContent)) throw new Error(`the page has text inside an element with a shadow root (<${t.parentElement.localName}>), which decided what of that text showed and is not kept in the file, so text it hides could show`);
+  }
+  const templates = [...doc.querySelectorAll('template')];
+  for (const t of templates) {
+    templates.push(...t.content.querySelectorAll('template'));
+    t.removeAttribute('shadowmode');
+    t.removeAttribute('shadowrootmode');
+  }
   const baseElement = [...doc.querySelectorAll('base[href]')].find(b => b instanceof HTMLBaseElement);
   let base = main.location;
   try { if (baseElement) base = new URL(baseElement.getAttribute('href'), main.location).href; } catch { /* Chrome keeps the page's address */ }
