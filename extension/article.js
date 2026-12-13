@@ -6,7 +6,7 @@
 /**
  * Remove from `copyRoot` (a copy of `liveRoot`'s subtree, same elements in the same order) what the live page does not
  * show, so Readability never sees text the page hides by its stylesheet. Scripts stay (Readability reads JSON-LD
- * metadata from them). An element with `display: contents` has no box of its own but its children do. Visibility is
+ * metadata from them, also from inside a hidden element, so those are moved to the end of the copy). An element with `display: contents` has no box of its own but its children do. Visibility is
  * inherited and can be set back, so an element that is only `visibility: hidden` loses its own text and its children
  * are judged on their own. Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
  */
@@ -16,32 +16,32 @@ function dropHidden(liveRoot, copyRoot) {
   for (let i = live.length - 1; i >= 0; i--) {
     if (live[i].localName === 'script') continue;
     const style = getComputedStyle(live[i]);
-    if (style.display !== 'contents' && !live[i].checkVisibility({ opacityProperty: true })) copy[i].remove();
+    if (style.display !== 'contents' && !live[i].checkVisibility({ opacityProperty: true })) {
+      copyRoot.append(...copy[i].querySelectorAll('script'));
+      copy[i].remove();
+    }
     else if (style.visibility !== 'visible') for (const n of [...copy[i].childNodes]) if (n.nodeType === Node.TEXT_NODE) n.remove();
   }
 }
 
+/** The first element of `root` matching `selector` that the page shows (Reader Mode's header and the headline use it). */
+function firstShown(root, selector) {
+  return [...root.querySelectorAll(selector)].find(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+}
+
 /**
- * Run Mozilla Readability on a clone of `doc`; null when the libraries fail or, if gated,
- * the page is not probably an article.
+ * Run Mozilla Readability on a clone of `doc`; null when, if gated, the page is not probably an article.
+ * Throws when the libraries are missing or Readability fails, so a caller can tell that from "no article".
  */
 function readabilityArticle(doc, { gated = true } = {}) {
   // Readability itself never says "no article" (it falls back to the whole body), so ask isProbablyReaderable first.
-  if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') {
-    console.warn('newsarchive: Readability is not loaded.');
-    return null;
-  }
-  try {
-    const clone = doc.cloneNode(true);
-    dropHidden(doc.body, clone.body);
-    // Asked of the copy, so text the page hides cannot make a page with little visible text count as an article.
-    if (gated && !isProbablyReaderable(clone)) return null;
-    const art = new Readability(clone).parse();
-    return art && art.content ? art : null;
-  } catch (e) {
-    console.warn('newsarchive: Readability failed.', e);
-    return null;
-  }
+  if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') throw new Error('Readability is not loaded');
+  const clone = doc.cloneNode(true);
+  dropHidden(doc.body, clone.body);
+  // Asked of the copy, so text the page hides cannot make a page with little visible text count as an article.
+  if (gated && !isProbablyReaderable(clone)) return null;
+  const art = new Readability(clone).parse();
+  return art && art.content ? art : null;
 }
 
 /**
@@ -49,7 +49,8 @@ function readabilityArticle(doc, { gated = true } = {}) {
  * Paragraphs are the leaf blocks of Readability's content, as raw text (lib/textdiff.js normalizes them).
  * Captions, tables and embeds are not blocks of this kind, so they are not compared; neither is text directly inside
  * a block that also contains blocks (a list item with a nested list).
- * `headline` is the first visible h1 of the page, which Readability leaves out of the content when it resembles the title.
+ * `headline` is the first visible h1 of the page as raw text (without text-transform), which Readability leaves out
+ * of the content when it resembles the title. Throws when Readability cannot run (see readabilityArticle).
  * @returns {{ title: string, headline: string, byline: string|null, paragraphs: string[] }|null}
  */
 function articleText(doc) {
@@ -61,6 +62,8 @@ function articleText(doc) {
   const paragraphs = [...body.querySelectorAll(blocks)]
     .filter(el => !el.querySelector(blocks))
     .map(el => el.textContent);
-  const h1 = [...doc.body.querySelectorAll('h1')].find(h => h.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
-  return paragraphs.some(p => p.trim()) ? { title: art.title, headline: h1 ? h1.innerText : '', byline: art.byline || null, paragraphs } : null;
+  const h1 = firstShown(doc.body, 'h1');
+  let headline = '';
+  if (h1) { const copy = h1.cloneNode(true); dropHidden(h1, copy); headline = copy.textContent; } // raw text, minus hidden parts
+  return paragraphs.some(p => p.trim()) ? { title: art.title, headline, byline: art.byline || null, paragraphs } : null;
 }

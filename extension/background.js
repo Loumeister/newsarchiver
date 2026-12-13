@@ -229,9 +229,13 @@ const ARTICLE_FILES = ['vendor/readability/Readability-readerable.js', 'vendor/r
 async function extractText(tabId) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ARTICLE_FILES });
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => articleText(document) });
+    // A failure inside the page is returned, not thrown, so its reason reaches the popup.
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => { try { return { article: articleText(document) }; } catch (e) { return { error: e.message }; } },
+    });
     if (result === undefined) throw new Error('the page text could not be read');
-    return { article: result };
+    return result;
   } catch (err) {
     return { error: err.message };
   }
@@ -247,9 +251,10 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    // The title and the page's own h1 (when it differs) come first: Readability leaves out the h1 that resembles the title.
+    // The title and the page's own h1 (when it differs, apart from letter case) come first: Readability leaves out the h1 that resembles the title.
     const body = article && normalizeParagraphs(article.paragraphs);
-    const paragraphs = article && [...new Set(normalizeParagraphs([article.title || '', article.headline || '']))].filter(h => !body.includes(h)).concat(body);
+    const heads = article ? normalizeParagraphs([article.title || '', article.headline || '']) : [];
+    const paragraphs = article && heads.filter((h, i) => heads.findIndex(x => x.toLowerCase() === h.toLowerCase()) === i && !body.includes(h)).concat(body);
     if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;

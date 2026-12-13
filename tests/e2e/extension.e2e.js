@@ -129,6 +129,18 @@ const routes = {
     `<article class="locked"><h1>Locked fixture</h1><p>Teaser text only.</p><p class="rest">${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')}</p></article>`)],
   // og:title and <title> stay the same; only the visible h1 is edited between saves.
   '/h1only': ['text/html', h1Page('Harbour board approves the new pier budget after review')],
+  // The header of Reader Mode's best guess: a logo h1, a byline and a date in a menu, all hidden, before the visible ones.
+  '/reader-hidden': ['text/html', page18('<title>Reader hidden fixture</title><style>.gone { display: none }</style>',
+    `<h1 class="gone">Hidden logo</h1><h1>Visible headline</h1><div class="gone"><span class="byline">Hidden byline</span><time>Hidden date</time></div>
+<span class="byline">Visible byline</span><time>Visible date</time><article><p>Reader article text.</p></article>`)],
+  // The same headline as the title once with the h1 shown in capitals by CSS, once in other letter case.
+  '/caps': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>h1 { text-transform: uppercase }</style>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // The JSON-LD byline sits in a hidden wrapper.
+  '/ldhidden': ['text/html', page18('<title>Hidden JSON-LD fixture</title>', `<article><h1>Hidden JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div></article>`)],
   '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
@@ -943,5 +955,95 @@ test('an edit to only the visible h1 is changed when the metadata title stays th
   expect(await page.locator('#rows ins').allTextContents()).toEqual(['a long']);
   expect(await page.locator('#rows .para').count()).toBe(1);
   expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
+});
+
+/** The stored text row of an address (from the extension's own storage). */
+async function storedRow(key) {
+  const p = await openExtensionPage();
+  const row = await p.evaluate(async k => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(k), key);
+  await p.close();
+  return row;
+}
+
+test("Reader Mode's header takes the headline, byline and date the page shows, not a hidden logo h1 or a date in a menu", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader-hidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/reader-hidden`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-headline')).toBe('Visible headline');
+  expect(await page.innerText('.reader-byline')).toBe('Visible byline');
+  expect(await page.innerText('.reader-date')).toBe('Visible date');
+  await page.close();
+});
+
+test('a title and an h1 that differ only in letter case, or by text-transform, are one stored headline', async () => {
+  for (const route of ['caps', 'case']) {
+    const first = await archive(`${base}/${route}`);
+    expect(first.textChange.status).toBe('first');
+    const { current } = await storedRow(first.textChange.key);
+    expect(current.paragraphs.length).toBe(EDITS.length + 1);
+    expect(current.paragraphs[0]).toBe(route === 'caps' ? 'Harbour board approves the new pier budget' : 'Harbour Board Approves The New Pier Budget');
+    expect(current.headline).toBe('Harbour board approves the new pier budget'); // raw text, as written in the page
+  }
+});
+
+test('a JSON-LD script inside a hidden element is kept, so Readability reads its byline', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/ldhidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/ldhidden`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-byline')).toBe('Jane HIDDENLDBYLINE');
+  await page.close();
+});
+
+test('a Readability failure or missing libraries during a save is unavailable with the reason, not not-tracked', async () => {
+  // Injected after the libraries, in the same isolated world as the extension's scripts.
+  const breakAfterInjection = mode => worker.evaluate(m => {
+    globalThis.realExecuteScript ??= chrome.scripting.executeScript;
+    chrome.scripting.executeScript = async injection => {
+      const result = await globalThis.realExecuteScript.call(chrome.scripting, injection);
+      if (injection.files) {
+        await globalThis.realExecuteScript.call(chrome.scripting, { target: injection.target, args: [m], func: mode => {
+          if (mode === 'throw') Readability = function () { throw new Error('parser broke'); }; else isProbablyReaderable = undefined;
+        } });
+      }
+      return result;
+    };
+  }, mode);
+  try {
+    for (const [mode, reason] of [['throw', 'parser broke'], ['missing', 'Readability is not loaded']]) {
+      await breakAfterInjection(mode);
+      const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+      await popup.close();
+      expect(response.success).toBe(true);
+      expect(response.textChange).toEqual({ status: 'unavailable', reason });
+      expect(line).toBe(`Comparison skipped: ${reason}.`);
+    }
+  } finally {
+    await worker.evaluate(() => { chrome.scripting.executeScript = globalThis.realExecuteScript; });
+  }
+});
+
+test('Reader Mode still shows the page article when Readability throws', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await popup.evaluate(async u => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    const target = { tabId: tab.id };
+    await chrome.scripting.executeScript({ target, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'article.js'] });
+    await chrome.scripting.executeScript({ target, func: () => { Readability = function () { throw new Error('parser broke'); }; } });
+    await chrome.scripting.executeScript({ target, files: ['reader.js'] });
+  }, `${base}/reader`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('Reader article text.');
+  expect(text).toContain('No article was detected');
   await page.close();
 });
