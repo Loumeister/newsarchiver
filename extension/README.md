@@ -32,13 +32,13 @@ The popup has a **Timestamp new snapshots** checkbox, off by default; the choice
 
 The response is saved next to the snapshot as `<snapshot file name>.tsr`. The extension accepts a response only if its status is "granted" and it contains the snapshot's hash; it does not check the authority's signature. If no authority gives an acceptable response, the snapshot and its record stay, no `.tsr` is written, and the save reports `Snapshot saved, but it could not be timestamped: <reason>`. Snapshots saved while the option was off are not timestamped later.
 
-To verify a snapshot offline (needs OpenSSL), get the authority's root certificate from its own site (DigiCert Trusted Root G4 for DigiCert, Certum Trusted Network CA for Certum), convert it to PEM (`openssl x509 -inform DER -in root.crt -out root.pem`), and run:
+To verify a snapshot offline (needs OpenSSL), get the authority's root certificate from its own site (DigiCert Trusted Root G4 for DigiCert, Certum Trusted Network CA 2 for Certum), convert it to PEM (`openssl x509 -inform DER -in root.crt -out root.pem`), and run:
 
 ```
-openssl ts -verify -digest "$(sha256sum 'SNAPSHOT.mhtml' | cut -d' ' -f1)" -in 'SNAPSHOT.mhtml.tsr' -CAfile root.pem
+openssl ts -verify -data 'SNAPSHOT.mhtml' -in 'SNAPSHOT.mhtml.tsr' -CAfile root.pem
 ```
 
-`Verification: OK` means the authority signed that this hash existed at the time in the timestamp (`openssl ts -reply -in 'SNAPSHOT.mhtml.tsr' -text` shows it). This works without this extension and without network access. A response signed by an intermediate certificate may need it passed with `-untrusted`.
+`Verification: OK` means the authority signed that this hash existed at the time in the timestamp (`openssl ts -reply -in 'SNAPSHOT.mhtml.tsr' -text` shows it). This works without this extension and without network access. Both authorities include their intermediate certificates in the response, so `-untrusted` is not needed.
 
 A timestamp proves that the file existed, byte for byte, at that time. It does not prove what the publisher served: the page you saved is what your browser showed you, and the timestamp says nothing about whether the publisher's page was authentic or complete.
 

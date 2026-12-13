@@ -218,7 +218,7 @@ async function captureMhtml(tabId) {
 }
 
 /**
- * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
+ * Save the tab as MHTML in Downloads/newsarchive. Unless timestamps are on, the extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}

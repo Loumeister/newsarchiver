@@ -85,7 +85,7 @@ export async function requestTimestamp(digestHex, post = fetch) {
         method: 'POST',
         headers: { 'Content-Type': 'application/timestamp-query' },
         body,
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(10000), // two authorities must each finish well inside Chrome's 30 s limit for a waiting service worker
         credentials: 'omit',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

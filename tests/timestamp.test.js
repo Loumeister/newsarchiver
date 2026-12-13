@@ -34,6 +34,10 @@ describe('checkResponse', () => {
     expect(() => checkResponse(REAL, PROBE)).not.toThrow();
   });
 
+  test('accepts a real Certum response for its digest', () => {
+    expect(() => checkResponse(new Uint8Array(read('certum-probe.tsr')), PROBE)).not.toThrow();
+  });
+
   test('rejects the same response for another digest', () => {
     expect(() => checkResponse(REAL, OTHER)).toThrow(/does not contain/);
   });
