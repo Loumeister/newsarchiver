@@ -82,14 +82,20 @@ function diffWords(a, b) {
  */
 export function diffParagraphs(oldParagraphs, newParagraphs) {
   const rows = [];
+  // Between two matches: each old paragraph is paired with the first later new one that is alike (an edit); the rest
+  // are removed or added, so a paragraph inserted above an edited one does not turn the edit into a removal and an addition.
+  // shortcut: only the next 20 new paragraphs are tried, so a long unlike block stays linear; raise it if inserts above an edit exceed that.
   const gap = (olds, news) => {
-    let i = 0;
-    for (; i < olds.length && i < news.length; i++) {
-      const w = diffWords(olds[i], news[i]);
-      if (w.alike) rows.push({ kind: 'changed', old: w.old, new: w.new, removed: w.removed, added: w.added, numbersOnly: w.numbersOnly });
-      else rows.push({ kind: 'removed', text: olds[i] }, { kind: 'added', text: news[i] });
+    const added = text => ({ kind: 'added', text });
+    let j = 0;
+    for (const old of olds) {
+      let k = j, w;
+      for (; k < news.length && k < j + 20; k++) if ((w = diffWords(old, news[k])).alike) break;
+      if (k === news.length || k === j + 20) { rows.push({ kind: 'removed', text: old }); continue; }
+      rows.push(...news.slice(j, k).map(added), { kind: 'changed', old: w.old, new: w.new, removed: w.removed, added: w.added, numbersOnly: w.numbersOnly });
+      j = k + 1;
     }
-    rows.push(...olds.slice(i).map(text => ({ kind: 'removed', text })), ...news.slice(i).map(text => ({ kind: 'added', text })));
+    rows.push(...news.slice(j).map(added));
   };
   let io = 0, jn = 0;
   for (const [i, j] of [...align(oldParagraphs, newParagraphs), [oldParagraphs.length, newParagraphs.length]]) {

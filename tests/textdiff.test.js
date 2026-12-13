@@ -100,6 +100,15 @@ describe('diffParagraphs', () => {
     expect(d.rows.map(r => r.kind)).toEqual(['same', 'removed', 'added']);
   });
 
+  test('a paragraph inserted directly above an edited one is one added and one changed paragraph', () => {
+    const B2 = B.replace('14', '16');
+    const d = diffParagraphs([A, B, C], [A, D, B2, C]);
+    expect(d.rows.map(r => r.kind)).toEqual(['same', 'added', 'changed', 'same']);
+    expect(d).toMatchObject({ paragraphs: 2, added: words(D) + 1, removed: 1, numbers: 1 });
+    expect(d.rows[2].old.filter(r => r.changed)).toEqual([{ text: '14', changed: true }]);
+    expect(d.rows[2].new.filter(r => r.changed)).toEqual([{ text: '16', changed: true }]);
+  });
+
   test('the length ratio flags a different view, not an edit', () => {
     const long = [A, B, C, D];
     expect(diffParagraphs(long, [A]).differentView).toBe(true); // under half
