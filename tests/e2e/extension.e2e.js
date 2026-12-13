@@ -228,6 +228,7 @@ test('a 120-character Chinese title still saves the snapshot and its record', as
   const response = await archive(`${base}/long-title`);
   expect(response.success).toBe(true);
   const name = path.basename(response.filename);
+  expect(fs.existsSync(response.filename)).toBe(true);
   expect(Buffer.byteLength(`${name}.json`)).toBeLessThanOrEqual(255);
   const record = JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8'));
   expect(record.file).toBe(name);
