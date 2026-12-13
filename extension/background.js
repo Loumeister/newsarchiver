@@ -8,7 +8,7 @@ import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
 import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
-import { urlKey, normalizeParagraphs, textHash, diffTexts } from './lib/textdiff.js';
+import { urlKey, normalizeParagraphs, textHash, diffTexts, headlineKey } from './lib/textdiff.js';
 import { getText, putText } from './lib/storage.js';
 
 // Listen for messages from the popup
@@ -251,10 +251,10 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    // The title and the page's own h1 (when it differs, apart from letter case) come first: Readability leaves out the h1 that resembles the title.
+    // The title and the page's own h1 (when it differs) come first, once each; a copy of them in the body is dropped.
     const body = article && normalizeParagraphs(article.paragraphs);
-    const heads = article ? normalizeParagraphs([article.title || '', article.headline || '']) : [];
-    const paragraphs = article && heads.filter((h, i) => heads.findIndex(x => x.toLowerCase() === h.toLowerCase()) === i && !body.includes(h)).concat(body);
+    const heads = article ? normalizeParagraphs([article.title || '', article.headline || '']).filter((h, i, all) => all.findIndex(x => headlineKey(x) === headlineKey(h)) === i) : [];
+    const paragraphs = article && heads.concat(body.filter(p => !heads.some(h => headlineKey(h) === headlineKey(p))));
     if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;

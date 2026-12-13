@@ -147,6 +147,9 @@ const routes = {
   '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
   '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // As /case with a line break in the h1, which Readability then keeps in the article with its lines run together.
+  '/brcase': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
+    `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // The JSON-LD byline sits in a hidden wrapper.
   '/ldhidden': ['text/html', page18('<title>Hidden JSON-LD fixture</title>', `<article><h1>Hidden JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
 <div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div></article>`)],
@@ -979,6 +982,7 @@ test('block elements inside the h1 are read with a space between them, so the h1
   const { current } = await storedRow(first.textChange.key);
   expect(current.headline).toBe('Harbour board approves the new pier budget');
   expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);
+  expect(current.paragraphs.length).toBe(EDITS.length + 1); // no run-together copy of the h1 from Readability's article
 });
 
 test('an edit to only the h1, after it first equalled the title, is a word diff of the headline', async () => {
@@ -1020,12 +1024,12 @@ test("Reader Mode's header takes the headline, byline and date the page shows, n
 });
 
 test('a title and an h1 that differ only in letter case or by text-transform are one stored headline', async () => {
-  for (const route of ['caps', 'case']) {
+  for (const route of ['caps', 'case', 'brcase']) {
     const first = await archive(`${base}/${route}`);
     expect(first.textChange.status).toBe('first');
     const { current } = await storedRow(first.textChange.key);
     expect(current.paragraphs.length).toBe(EDITS.length + 1);
-    expect(current.paragraphs[0]).toBe(route === 'case' ? 'Harbour Board Approves The New Pier Budget' : 'Harbour board approves the new pier budget');
+    expect(current.paragraphs[0]).toBe(route === 'caps' ? 'Harbour board approves the new pier budget' : 'Harbour Board Approves The New Pier Budget');
     expect(current.headline).toBe('Harbour board approves the new pier budget'); // raw text, as written in the page
   }
 });
