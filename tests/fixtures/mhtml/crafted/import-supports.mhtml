@@ -1,0 +1,18 @@
+From: <Saved by Blink>
+Snapshot-Content-Location: http://127.0.0.1:1/article
+MIME-Version: 1.0
+Content-Type: multipart/related;
+	type="text/html";
+	boundary="----MultipartBoundary--abc123----"
+
+------MultipartBoundary--abc123----
+Content-Type: text/html
+Content-Location: http://127.0.0.1:1/article
+
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Harbour board approves the new pier budget</title><style>@import url(http://127.0.0.1:1/a.css) supports(not (display:block)); .h{display:none}</style></head><body><nav>Site menu</nav><article><h1>Harbour board approves the new pier budget</h1><p>The harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs for dredging, quay repairs and the maintenance of the old lighthouse on the western breakwater.</p><p>The board said it expects to spend 14 million euros on the new pier, which will open to ferries in the spring if the permits arrive on time and the weather stays dry enough for the concrete crews to finish the foundations before the autumn storms.</p><p>Residents who live near the water asked for quieter night work. The chair promised that noisy work would stop at ten in the evening. Several neighbours said that the cranes had kept their children awake for most of the summer.</p><p>A spokesperson for the ferry company welcomed the plan and said that more crossings would be added once the pier is certified for the larger boats, which can carry twice as many cars and are much quieter than the old ones.</p><p class="h">HIDDENIMPORTSUPPORTS says the harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office.</p></article></body></html>
+------MultipartBoundary--abc123----
+Content-Type: text/css
+Content-Location: http://127.0.0.1:1/a.css
+
+.h{display:block!important}
+------MultipartBoundary--abc123------

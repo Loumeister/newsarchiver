@@ -7,7 +7,7 @@ import { urlKey, comparedText, diffTexts } from '../lib/textdiff.js';
 import { NOTE, el, summaryLine, renderRows } from './diff-view.js';
 import { readSnapshotText } from './snapshot-text.js';
 
-const DIFFERENCES = "This result can differ from the popup's comparison at save time in three ways: the title and byline come from the page's markup, not from JSON-LD (a saved file holds no scripts); the page is laid out at a fixed width of 1280 px, whatever the width of the tab it was saved from; and the text is read from the saved file, not from the live tab.";
+const DIFFERENCES = "This result can differ from the popup's comparison at save time in three ways: the title and byline come from the page's markup, not from JSON-LD (a saved file holds no scripts); the page is laid out at a fixed width of 1280 px with default preferences, whatever the tab it was saved from, so text the page hid only at another width or in dark mode (media queries, viewport units, prefers-color-scheme or prefers-reduced-motion) is read as shown; and the text is read from the saved file, not from the live tab.";
 
 const RECORD_STATUS = {
   match: 'Matches its record.',
@@ -24,7 +24,8 @@ $('differences').textContent = DIFFERENCES;
 const slots = ['earlier', 'later'].map(name => {
   const root = $(`slot-${name}`);
   // file: name, bytes, sha256, address, text ({ title, headline, byline, paragraphs }), error; recordText, recordAt, tsr: from the optional files
-  return { name, root, info: root.querySelector('.info'), host: $(`frame-${name}`), file: null, recordText: null, recordAt: NaN, tsr: null, gen: 0, paint: 0 };
+  // gen, recordGen, tsrGen: the latest choice of each file, so that a slower earlier read never wins
+  return { name, root, info: root.querySelector('.info'), host: $(`frame-${name}`), file: null, recordText: null, recordAt: NaN, tsr: null, gen: 0, recordGen: 0, tsrGen: 0, paint: 0 };
 });
 
 const readBytes = async file => new Uint8Array(await file.arrayBuffer());
@@ -44,6 +45,7 @@ async function chooseSnapshot(slot, input) {
     if (gen !== slot.gen) return;
     await paint(slot);
     const { address, article } = await readSnapshotText(bytes, slot.host);
+    try { urlKey(address); } catch { throw new Error(`the address it was saved from (${address}) is not a URL`); }
     const paragraphs = comparedText(article);
     if (!paragraphs) throw new Error('no article text was found in this page (it is not recognized as an article)');
     f.address = address;
@@ -51,21 +53,27 @@ async function chooseSnapshot(slot, input) {
   } catch (err) {
     f.error = err.message;
   }
-  if (gen === slot.gen) refresh();
+  if (gen === slot.gen) await refresh();
 }
 
 async function chooseRecord(slot, input) {
+  const gen = ++slot.recordGen;
   const file = input.files[0];
-  slot.recordText = file ? await file.text() : null;
+  const text = file ? await file.text() : null;
+  if (gen !== slot.recordGen) return;
+  slot.recordText = text;
   let savedAt = NaN;
-  try { savedAt = Date.parse(JSON.parse(slot.recordText).savedAt); } catch { /* not a record: shown as unreadable */ }
+  try { savedAt = Date.parse(JSON.parse(text).savedAt); } catch { /* not a record: shown as unreadable */ }
   slot.recordAt = savedAt;
-  refresh();
+  await refresh();
 }
 
 async function chooseTimestamp(slot, input) {
-  slot.tsr = input.files[0] ? await readBytes(input.files[0]) : null;
-  refresh();
+  const gen = ++slot.tsrGen;
+  const tsr = input.files[0] ? await readBytes(input.files[0]) : null;
+  if (gen !== slot.tsrGen) return;
+  slot.tsr = tsr;
+  await refresh();
 }
 
 /** Show what is known of the slot's files: name, hash, text read, record and timestamp status. */
@@ -87,7 +95,11 @@ async function paint(slot) {
       }
       lines.push(el('div', '', tsrLine));
     }
-    if (f.error) lines.push(el('div', 'error', `${f.name}: ${f.error}`));
+    if (f.error) {
+      const error = el('div', 'error', `${f.name}: ${f.error}`);
+      error.setAttribute('role', 'alert');
+      lines.push(error);
+    }
     else if (f.text) {
       const row = (label, cls, value) => { const d = el('div', '', `${label}: `); d.append(el('span', cls, value)); return d; };
       lines.push(row('Title', 'slot-title', f.text.title || ''), row('Headline', 'slot-headline', f.text.headline || ''));
@@ -115,9 +127,11 @@ async function refresh() {
   renderRows(rows, diff, b.file.text);
 }
 
+// What a handler did not expect is still shown on the page, never only in the console.
+const report = err => { $('message').textContent = `Something went wrong: ${err.message}`; };
 for (const slot of slots) {
-  slot.root.querySelector('.f-mhtml').addEventListener('change', e => chooseSnapshot(slot, e.target));
-  slot.root.querySelector('.f-record').addEventListener('change', e => chooseRecord(slot, e.target));
-  slot.root.querySelector('.f-tsr').addEventListener('change', e => chooseTimestamp(slot, e.target));
+  slot.root.querySelector('.f-mhtml').addEventListener('change', e => chooseSnapshot(slot, e.target).catch(report));
+  slot.root.querySelector('.f-record').addEventListener('change', e => chooseRecord(slot, e.target).catch(report));
+  slot.root.querySelector('.f-tsr').addEventListener('change', e => chooseTimestamp(slot, e.target).catch(report));
 }
-refresh();
+refresh().catch(report);
