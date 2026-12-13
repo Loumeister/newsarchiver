@@ -86,6 +86,24 @@ describe('parseMhtml on hand-made files', () => {
     expect(() => parseMhtml(file([['Content-Type: text/html\r\nContent-Transfer-Encoding: binary', 'x']]))).toThrow(/Content-Transfer-Encoding binary.*not supported/);
   });
 
+  test('two parts at one address are refused by name; frames, which can share one, are not', () => {
+    const css = body => ['Content-Type: text/css\r\nContent-Location: http://127.0.0.1:1/a.css', body];
+    expect(() => parseMhtml(file([html, css('.x{color:red}'), css('.h{display:none}')]))).toThrow('the file has two parts at http://127.0.0.1:1/a.css');
+    expect(() => parseMhtml(fixture('crafted/two-parts-one-address.mhtml'))).toThrow('two parts at http://127.0.0.1:1/a.css');
+    const frame = body => ['Content-Type: text/html\r\nContent-Location: http://127.0.0.1:1/frame', body]; // as Chrome writes two iframes of one page
+    expect(parseMhtml(file([html, frame('<p>one</p>'), frame('<p>two</p>')])).parts.get('http://127.0.0.1:1/frame').type).toBe('text/html');
+  });
+
+  test('CSS is decoded as CSS Syntax says: a byte order mark wins, and @charset "utf-16" means UTF-8', () => {
+    for (const label of ['utf-16', 'utf-16le', 'UTF-16BE']) expect(decodeCss(bytes(`@charset "${label}"; .h{display:none}`))).toBe(`@charset "${label}"; .h{display:none}`);
+    const css = parseMhtml(fixture('crafted/charset-utf16.mhtml')).parts.get('http://127.0.0.1:1/a.css');
+    expect(decodeCss(css.bytes, css.charset)).toContain('.h{display:none}');
+    const utf16le = Uint8Array.from([0xff, 0xfe, ...Buffer.from('@charset "windows-1252"; a::after { content: "café" }', 'utf16le')]);
+    expect(decodeCss(utf16le)).toBe('@charset "windows-1252"; a::after { content: "café" }');
+    expect(decodeCss(bytes('\xef\xbb\xbf@charset "windows-1252"; a::after { content: "caf\xc3\xa9" }'))).toContain('café');
+    expect(decodeCss(bytes('a::after { content: "caf\xe9" }'), 'windows-1252')).toContain('café'); // the part's charset
+  });
+
   test('an unknown charset label is named', () => {
     expect(() => decodeText(bytes('x'), 'klingon')).toThrow('unknown character set "klingon"');
     expect(() => parseMhtml(file([['Content-Type: text/html', '<meta charset="klingon"><p>x</p>']]))).toThrow('unknown character set "klingon"');

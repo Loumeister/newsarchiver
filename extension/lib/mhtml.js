@@ -72,7 +72,7 @@ function decodeBody(body, encoding) {
  *            parts: Map<string, { type: string, charset?: string, bytes: Uint8Array }> }}
  *   `main` is the first part, which must be text/html (`html` is decoded, see decodeHtml); `parts` holds the other parts
  *   by Content-Location, so both `http://...` and `cid:css-...@mhtml.blink` addresses are keys (a part with only a
- *   Content-ID is kept under `cid:` and that id).
+ *   Content-ID is kept under `cid:` and that id). Two parts at one address are refused, unless both are pages (frames).
  * @throws {Error} naming the cause when the file is not a complete MHTML file from Chrome
  */
 export function parseMhtml(bytes) {
@@ -114,7 +114,13 @@ export function parseMhtml(bytes) {
     if (!main) {
       if (partType !== 'text/html') throw new Error(`the first part is ${partType}, not text/html: the file has no main page`);
       main = { location: location || top.get('snapshot-content-location') || '', ...part };
-    } else if (location && !parts.has(location)) parts.set(location, part);
+    } else if (location) {
+      const other = parts.get(location);
+      if (!other) parts.set(location, part);
+      // Chrome writes each resource once, so which of two the page used would be a guess. Two frames of one address are
+      // two pages at that address; a page is never read as a stylesheet or image.
+      else if (other.type !== 'text/html' || partType !== 'text/html') throw new Error(`the file has two parts at ${location}, so which one the page used is not known`);
+    }
   }
   if (!main) throw new Error('the file has no parts: there is no main page');
   main.html = decodeHtml(main.bytes, main.charset);
@@ -142,8 +148,15 @@ export function decodeHtml(bytes, headerCharset) {
   return decodeText(bytes, meta ? meta[1] : headerCharset);
 }
 
-/** Decode a CSS part: `@charset` on its first line, else the part's charset parameter, else UTF-8. */
+/**
+ * Decode a CSS part as CSS Syntax does: a byte order mark wins; then `@charset "label";` at its very start, where a
+ * UTF-16 label means UTF-8 (bytes that spell the rule in ASCII are not UTF-16); then the part's charset parameter;
+ * else UTF-8.
+ */
 export function decodeCss(bytes, headerCharset) {
-  const m = /^﻿?@charset\s+"([^"]+)"/.exec(binaryString(bytes.subarray(0, 256)));
-  return decodeText(bytes, m ? m[1] : headerCharset);
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8'
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : null;
+  const m = !bom && /^@charset "([^"]*)";/.exec(binaryString(bytes.subarray(0, 1024)));
+  const declared = m && decoder(m[1]).encoding;
+  return decodeText(bytes, bom || (/^utf-16/.test(declared) ? 'utf-8' : declared) || headerCharset);
 }
