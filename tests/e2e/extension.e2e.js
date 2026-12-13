@@ -150,9 +150,10 @@ const routes = {
   // As /case with a line break in the h1, which Readability then keeps in the article with its lines run together.
   '/brcase': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
     `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
-  // The JSON-LD byline sits in a hidden wrapper.
+  // The JSON-LD byline sits in a hidden wrapper, before a second one for a related item (Readability takes the first).
   '/ldhidden': ['text/html', page18('<title>Hidden JSON-LD fixture</title>', `<article><h1>Hidden JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
-<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div></article>`)],
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div>
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Related item","author":{"@type":"Person","name":"Jane RELATEDBYLINE"}}</script></div></article>`)],
   '/tsfail': ['text/html', editsPage(EDITS)],
 };
 

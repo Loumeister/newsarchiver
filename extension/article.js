@@ -6,10 +6,10 @@
 /**
  * Remove from `copyRoot` (a copy of `liveRoot`'s subtree, same elements in the same order) what the live page does not
  * show, so Readability never sees text the page hides by its stylesheet. Also used on the copy of the h1 for the headline.
- * Scripts stay (Readability reads JSON-LD metadata from them, also from inside a hidden element, so those are moved to
- * the end of the copy). An element with `display: contents` has no box of its own but its children do. Visibility is
- * inherited and can be set back, so an element that is only `visibility: hidden` loses its own text and its children
- * are judged on their own. Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
+ * Scripts stay (Readability reads JSON-LD metadata from them, also from inside a hidden element, so those take the
+ * hidden element's place, in page order: Readability uses the first). An element with `display: contents` has no box of
+ * its own but its children do. Visibility is inherited and can be set back, so an element that is only
+ * `visibility: hidden` loses its own text and its children are judged on their own. Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
  */
 function dropHidden(liveRoot, copyRoot) {
   const live = liveRoot.querySelectorAll('*'), copy = copyRoot.querySelectorAll('*');
@@ -17,10 +17,7 @@ function dropHidden(liveRoot, copyRoot) {
   for (let i = live.length - 1; i >= 0; i--) {
     if (live[i].localName === 'script') continue;
     const style = getComputedStyle(live[i]);
-    if (style.display !== 'contents' && !live[i].checkVisibility({ opacityProperty: true })) {
-      copyRoot.append(...copy[i].querySelectorAll('script'));
-      copy[i].remove();
-    }
+    if (style.display !== 'contents' && !live[i].checkVisibility({ opacityProperty: true })) copy[i].replaceWith(...copy[i].querySelectorAll('script'));
     else if (style.visibility !== 'visible') for (const n of [...copy[i].childNodes]) if (n.nodeType === Node.TEXT_NODE) n.remove();
   }
 }
