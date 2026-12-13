@@ -39,25 +39,8 @@
     return node;
   }
 
-  /**
-   * Run Mozilla Readability on a clone of the page; null when the libraries fail or, if gated,
-   * the page is not probably an article.
-   */
-  function readabilityArticle({ gated = true } = {}) {
-    // Readability itself never says "no article" (it falls back to the whole body), so ask isProbablyReaderable first.
-    if (typeof Readability !== 'function' || typeof isProbablyReaderable !== 'function') {
-      console.warn('Reader Mode: Readability is not loaded; using the built-in heuristic.');
-      return null;
-    }
-    try {
-      if (gated && !isProbablyReaderable(document)) return null;
-      const art = new Readability(document.cloneNode(true)).parse();
-      return art && art.content ? art : null;
-    } catch (e) {
-      console.warn('Reader Mode: Readability failed; using the built-in heuristic.', e);
-      return null;
-    }
-  }
+  /** Readability's article from article.js (injected before this file), or null. */
+  const readability = opts => (typeof readabilityArticle === 'function' ? readabilityArticle(document, opts) : null);
 
   /** Inject reader.css and render a clean reading layout over the page. */
   function activateReaderMode() {
@@ -66,10 +49,10 @@
     link.href = chrome.runtime.getURL('reader.css');
     document.head.appendChild(link);
 
-    const detected = readabilityArticle();
+    const detected = readability();
     const articleEl = detected ? null : findArticleBody();
     // Last resort when neither finds anything: Readability's own guess, shown as a guess.
-    const art = detected || (articleEl ? null : readabilityArticle({ gated: false }));
+    const art = detected || (articleEl ? null : readability({ gated: false }));
     const guessed = !detected && (art || articleEl);
     const headline = document.querySelector('h1') ||
                      document.querySelector('[class*="headline"]') ||
@@ -128,7 +111,10 @@
       const doc = new DOMParser().parseFromString(art.content, 'text/html');
       bodyDiv.append(...stripActive(doc.body).childNodes);
     } else if (articleEl) {
-      bodyDiv.append(...stripActive(articleEl.cloneNode(true)).childNodes);
+      const copy = articleEl.cloneNode(true);
+      // From article.js (injected before this file): what the page hides by its stylesheet stays out here too.
+      if (typeof dropHidden === 'function') dropHidden(articleEl, copy);
+      bodyDiv.append(...stripActive(copy).childNodes);
     } else {
       bodyDiv.innerHTML = '<p><em>Could not extract article body.</em></p>';
     }

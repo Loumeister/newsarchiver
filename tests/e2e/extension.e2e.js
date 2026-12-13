@@ -33,6 +33,40 @@ function bigBmp(w = 2000, h = 1400) {
 const BIG = bigBmp();
 const TITLE = 'Fixture: "Article" / <test>?';
 
+// An article that passes isProbablyReaderable; the text is HTML, so a test can put escaped markup in it.
+const editsPage = (paragraphs, title = 'Harbour budget') => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>
+<nav>Site menu</nav><article><h1>${title}</h1>${paragraphs.map(p => `<p>${p}</p>`).join('')}</article></body></html>`;
+const EDITS = [
+  'The harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs for dredging, quay repairs and the maintenance of the old lighthouse on the western breakwater.',
+  'The board said it expects to spend 14 million euros on the new pier, which will open to ferries in the spring if the permits arrive on time and the weather stays dry enough for the concrete crews to finish the foundations before the autumn storms.',
+  'Residents who live near the water asked for quieter night work. The chair promised that noisy work would stop at ten in the evening. Several neighbours said that the cranes had kept their children awake for most of the summer.',
+  'A spokesperson for the ferry company welcomed the plan and said that more crossings would be added once the pier is certified for the larger boats, which can carry twice as many cars and are much quieter than the old ones.',
+  'Opposition members questioned the figures and asked for an independent review of the contracts, but the motion to hire outside auditors was defeated by seven votes to four after a short and rather tense debate in the hall.',
+  'The next meeting is on the first Tuesday of next month, and the full budget papers will be posted on the board website a week before, together with the minutes of this meeting and the list of the people who spoke.',
+];
+const EDITS_V2 = EDITS.map((p, i) => (i === 1 ? p.replace('14 million', '16 million') : i === 2 ? p.replace('The chair promised that noisy work would stop at ten in the evening.', 'No limit on night hours was agreed.') : p));
+const XSS = '&lt;img src=x onerror=window.__xss=1&gt;';
+const XSS_V1 = [`The council printed the sign text ${XSS} on the wall of the hall during the long meeting about the harbour, and the clerk read it out twice because several residents in the back could not hear what was said.`, ...EDITS];
+const XSS_V2 = XSS_V1.map((p, i) => (i === 0 ? p.replace('twice', 'three times') : p));
+
+// Paragraphs the page hides with its stylesheet, one way each, and a visible one inside a `display: contents` wrapper.
+const sentence = word => `The ${word} paragraph says that the harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs.`;
+const hiddenPage = ghost => `<!doctype html><html><head><meta charset="utf-8"><title>Hidden text fixture</title>
+<style>.gone { display: none } .ghost { visibility: hidden } .faded { opacity: 0 } .wrap { display: contents }</style></head><body>
+<nav>Site menu</nav><article><h1>Hidden text fixture</h1>
+<p>${sentence('VISIBLEONE')}</p>
+<p class="gone">${sentence('DISPLAYNONE')}</p>
+<p class="ghost">${sentence(ghost)}</p>
+<p class="faded">${sentence('OPACITYZERO')}</p>
+<div class="wrap"><p>${sentence('CONTENTSKEPT')}</p></div>
+<p>${sentence('VISIBLETWO')}</p></article></body></html>`;
+
+// 18/19 fixtures: an article page from a body and a head, so a test can add JSON-LD, og:title, styles.
+const page18 = (head, body) => `<!doctype html><html><head><meta charset="utf-8">${head}</head><body><nav>Site menu</nav>${body}</body></html>`;
+const paras = (...words) => words.map(w => `<p>${sentence(w)}</p>`).join('');
+const h1Page = h1 => page18('<title>Harbour board approves the new pier budget</title><meta property="og:title" content="Harbour board approves the new pier budget">',
+  `<article><h1>${h1}</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`);
+
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
 <link rel="stylesheet" href="/css/style.css"></head><body>
@@ -79,6 +113,23 @@ const routes = {
 <p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p></div>
 <aside class="related"><h3>Related articles</h3><ul><li><a href="/x">Other story one</a></li><li><a href="/y">Other story two</a></li></ul></aside>
 </body></html>`],
+  // Tests replace the page text between saves.
+  '/edits': ['text/html', editsPage(EDITS)],
+  '/xss': ['text/html', editsPage(XSS_V1)],
+  '/headline': ['text/html', editsPage(EDITS, 'Harbour board approves the new pier budget')],
+  '/hidden': ['text/html', hiddenPage('VISIBILITYHIDDEN')],
+  // A script in the body carries the byline as JSON-LD; the page shows no byline of its own.
+  '/ldjson': ['text/html', page18('<title>JSON-LD fixture</title>', `<article><h1>JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"JSON-LD fixture","author":{"@type":"Person","name":"Jane JSONLDBYLINE"}}</script></article>`)],
+  // A visibility: hidden wrapper with its own text and one child that sets visibility: visible.
+  '/vis-child': ['text/html', page18('<title>Visible child fixture</title><style>.wrapper { visibility: hidden } .shown { visibility: visible }</style>',
+    `<article><h1>Visible child fixture</h1>${paras('FIRSTVISIBLE')}<div class="wrapper">${sentence('WRAPPEROWN')}<p class="shown">${sentence('CHILDSHOWN')}</p></div>${paras('LASTVISIBLE')}</article>`)],
+  // Fails the article check (short visible teaser); the rest is hidden by a rule that needs the container.
+  '/locked': ['text/html', page18('<title>Locked fixture</title><style>.locked .rest { display: none }</style>',
+    `<article class="locked"><h1>Locked fixture</h1><p>Teaser text only.</p><p class="rest">${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')}</p></article>`)],
+  // og:title and <title> stay the same; only the visible h1 is edited between saves.
+  '/h1only': ['text/html', h1Page('Harbour board approves the new pier budget after review')],
+  '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
 let tsaReply = () => null;
@@ -622,4 +673,284 @@ test('when no authority gives an acceptable response the snapshot and record sta
   } finally {
     await setTimestampOption(false);
   }
+});
+
+// ── Detecting silent edits ────────────────────────────────────────────────
+
+/** Save `url` with the popup's own Save button; resolves with the response it got and the text-change line it shows. */
+async function saveViaPopup(url) {
+  const article = await context.newPage();
+  await article.goto(url, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await article.bringToFront(); // the popup saves the active tab
+  await popup.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (m) => (window.__response = await send(m));
+  });
+  await popup.click('#archive-btn');
+  await popup.waitForSelector('#text-change.visible');
+  const response = await popup.evaluate(() => window.__response);
+  const line = await popup.innerText('#text-change');
+  await article.close();
+  return { response, line, popup };
+}
+
+const diffUrl = key => `chrome-extension://${extensionId}/viewer/diff.html?key=${encodeURIComponent(key)}`;
+let editIds = []; // download ids of the saves of /edits, oldest first
+
+test('the same article saved twice is first, then unchanged, and the popup says so', async () => {
+  const first = await archive(`${base}/edits`);
+  expect(first.success).toBe(true);
+  expect(first.textChange).toMatchObject({ status: 'first', key: `${base}/edits` });
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  await popup.close();
+  expect(response.success).toBe(true);
+  expect(response.textChange).toMatchObject({ status: 'unchanged' });
+  expect(line).toMatch(/^No change in the extracted article text since /);
+  editIds = [first.downloadId, response.downloadId];
+});
+
+test('one changed number and one replaced sentence are the only changes shown', async () => {
+  routes['/edits'][1] = editsPage(EDITS_V2);
+  const response = await archive(`${base}/edits`);
+  expect(response.success).toBe(true);
+  // 14 -> 16; 13 words out and 7 in for the sentence
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 2, numbers: 1, added: 8, removed: 14, differentView: false });
+  editIds.push(response.downloadId);
+
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', r => requests.push(r.url()));
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para');
+  expect(await page.locator('#rows del').allTextContents()).toEqual(['14', 'The chair promised that noisy work would stop at ten in the evening.']);
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['16', 'No limit on night hours was agreed.']);
+  expect(await page.locator('#rows .para').count()).toBe(2);
+  expect(await page.locator('#rows .para.changed').count()).toBe(2);
+  expect(await page.locator('#rows .same').count()).toBe(4);
+  expect(await page.innerText('.note')).toContain('Compares extracted article text only');
+  expect(requests.every(u => u.startsWith(`chrome-extension://${extensionId}/`))).toBe(true); // no network request
+
+  // The Open buttons hand Chrome the stored download ids of the two compared saves (the earlier one is the second save).
+  await page.evaluate(() => { window.opened = []; chrome.downloads.open = async id => { window.opened.push(id); }; });
+  await page.locator('.version button').first().click();
+  await page.locator('.version button').last().click();
+  expect(await page.evaluate(() => window.opened)).toEqual([editIds[1], editIds[2]]);
+  await page.close();
+});
+
+test('a changed article names the paragraphs and words in the popup and offers the diff', async () => {
+  routes['/edits'][1] = editsPage(EDITS); // the number and the sentence as they were first
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  expect(response.textChange).toMatchObject({ status: 'changed', differentView: false });
+  expect(line).toMatch(/^Article text changed since .*: \d+ paragraphs?, \+\d+\/-\d+ words/);
+  const [diff] = await Promise.all([context.waitForEvent('page'), popup.click('#text-change button')]);
+  await diff.waitForURL(diffUrl(response.textChange.key)); // a new page reports an empty URL at first
+  await diff.close();
+  await popup.close();
+});
+
+test('under half the earlier text is a different view, not a plain change', async () => {
+  routes['/edits'][1] = editsPage([EDITS[0], EDITS[3]]);
+  const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+  expect(response.textChange).toMatchObject({ status: 'changed', differentView: true });
+  expect(line).toMatch(/paywall, login or cookie view/);
+  expect(line).not.toMatch(/^Article text changed since/);
+  await popup.close();
+});
+
+test('a page that is not an article is saved with its record and is not tracked', async () => {
+  const before = files().length;
+  const response = await archive(`${base}/reader-divs`);
+  expect(response.success).toBe(true);
+  expect(response.textChange).toEqual({ status: 'not-tracked' });
+  expect(files().length).toBe(before + 1);
+  expect(JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8')).url).toBe(`${base}/reader-divs`);
+  const { line, popup } = await saveViaPopup(`${base}/reader-divs`);
+  expect(line).toBe('Article text not found; edits are not tracked for this page.');
+  await popup.close();
+});
+
+test('when the text store fails the snapshot and record are still saved and the popup says why', async () => {
+  await worker.evaluate(() => { indexedDB.open = () => { throw new Error('storage is broken'); }; });
+  try {
+    const before = files().length;
+    const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+    await popup.close();
+    expect(response.success).toBe(true);
+    expect(response.textChange).toEqual({ status: 'unavailable', reason: 'storage is broken' });
+    expect(line).toBe('Comparison skipped: storage is broken.');
+    expect(files().length).toBe(before + 1);
+    expect(fs.existsSync(`${response.filename}.json`)).toBe(true);
+  } finally {
+    await worker.evaluate(() => { delete indexedDB.open; });
+  }
+});
+
+test('the diff page shows markup in the article text as literal text and makes no network request', async () => {
+  const first = await archive(`${base}/xss`);
+  expect(first.textChange.status).toBe('first');
+  routes['/xss'][1] = editsPage(XSS_V2);
+  const response = await archive(`${base}/xss`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1 });
+
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', r => requests.push(r.url()));
+  const hitsBefore = hits.length;
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.innerText('#rows')).toContain('<img src=x onerror=window.__xss=1>');
+  expect(await page.locator('img').count()).toBe(0);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(requests.every(u => u.startsWith(`chrome-extension://${extensionId}/`))).toBe(true);
+  expect(hits.length).toBe(hitsBefore);
+  await page.close();
+});
+
+test('the text store keeps at most 500 addresses, dropping the ones saved longest ago', async () => {
+  const popup = await openExtensionPage();
+  const result = await popup.evaluate(async () => {
+    const { getText, putText } = await import(chrome.runtime.getURL('lib/storage.js'));
+    const at = i => new Date(Date.UTC(2000, 0, 1, 0, 0, i)).toISOString(); // older than every real save
+    for (let i = 0; i < 502; i++) await putText({ key: `cap-${i}`, current: { savedAt: at(i) } });
+    const db = await new Promise(r => { const q = indexedDB.open('newsarchive-texts'); q.onsuccess = () => r(q.result); });
+    const count = await new Promise(r => { const q = db.transaction('texts').objectStore('texts').count(); q.onsuccess = () => r(q.result); });
+    db.close();
+    return { count, oldest: await getText('cap-0'), newest: !!(await getText('cap-501')) };
+  });
+  expect(result.count).toBe(500);
+  expect(result.oldest).toBeUndefined();
+  expect(result.newest).toBe(true);
+  await popup.close();
+});
+
+test('a change to only the headline is changed and shown on the diff page', async () => {
+  const first = await archive(`${base}/headline`);
+  expect(first.textChange.status).toBe('first');
+  routes['/headline'][1] = editsPage(EDITS, 'Harbour board approves the new pier budget after review');
+  const response = await archive(`${base}/headline`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 2, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['after review']);
+  expect(await page.locator('#rows del').count()).toBe(0);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .para.changed').innerText()).toContain('Harbour board approves the new pier budget after review');
+  expect(await page.locator('#rows .same').count()).toBe(EDITS.length);
+  await page.close();
+});
+
+test('text the page hides with its stylesheet is not shown in Reader Mode and not compared', async () => {
+  const hiddenWords = ['DISPLAYNONE', 'VISIBILITYHIDDEN', 'OPACITYZERO'];
+  const shown = ['VISIBLEONE', 'CONTENTSKEPT', 'VISIBLETWO'];
+
+  const page = await context.newPage();
+  await page.goto(`${base}/hidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/hidden`);
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  for (const w of shown) expect(text).toContain(w);
+  for (const w of hiddenWords) expect(text).not.toContain(w);
+  await page.close();
+  await popup.close();
+
+  const first = await archive(`${base}/hidden`);
+  expect(first.textChange.status).toBe('first');
+  const stored = await (async () => {
+    const p = await openExtensionPage();
+    const row = await p.evaluate(async key => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(key), first.textChange.key);
+    await p.close();
+    return row.current.paragraphs.join('\n');
+  })();
+  for (const w of shown) expect(stored).toContain(w);
+  for (const w of hiddenWords) expect(stored).not.toContain(w);
+
+  routes['/hidden'][1] = hiddenPage('VISIBILITYEDITED'); // only a hidden paragraph changes
+  expect((await archive(`${base}/hidden`)).textChange.status).toBe('unchanged');
+});
+
+test('when the timestamp step fails after the comparison the popup still shows the comparison line', async () => {
+  const first = await archive(`${base}/tsfail`);
+  expect(first.textChange.status).toBe('first');
+  await setTimestampOption(true);
+  try {
+    tsaHits.length = 0;
+    tsaReply = () => null; // every authority fails
+    const { response, line, popup } = await saveViaPopup(`${base}/tsfail`);
+    expect(response.success).toBe(false);
+    expect(response.error).toMatch(/^Snapshot saved, but it could not be timestamped: /);
+    expect(response.textChange).toMatchObject({ status: 'unchanged' });
+    expect(tsaHits.length).toBeGreaterThan(0);
+    expect(line).toMatch(/^No change in the extracted article text since /);
+    expect(await popup.innerText('#status')).toMatch(/could not be timestamped/);
+    await popup.close();
+  } finally {
+    await setTimestampOption(false);
+  }
+});
+
+test('Reader Mode keeps the JSON-LD script of the page, so Readability reads its byline', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/ldjson`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/ldjson`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-byline')).toBe('Jane JSONLDBYLINE');
+  expect(await page.innerText('#reader-root')).not.toContain('No article was detected');
+  await page.close();
+});
+
+test('a child that sets visibility: visible under a hidden wrapper is shown and compared, the wrapper own text is not', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/vis-child`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/vis-child`);
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  for (const w of ['FIRSTVISIBLE', 'CHILDSHOWN', 'LASTVISIBLE']) expect(text).toContain(w);
+  expect(text).not.toContain('WRAPPEROWN');
+  await page.close();
+
+  const first = await archive(`${base}/vis-child`);
+  expect(first.textChange.status).toBe('first');
+  const row = await popup.evaluate(async key => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(key), first.textChange.key);
+  await popup.close();
+  const stored = row.current.paragraphs.join('\n');
+  expect(stored).toContain('CHILDSHOWN');
+  expect(stored).not.toContain('WRAPPEROWN');
+});
+
+test("Reader Mode's best-guess copy leaves out text a rule hides through its container", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/locked`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/locked`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('Teaser text only.');
+  expect(text).toContain('No article was detected; showing a best guess.');
+  expect(text).not.toContain('LOCKEDREST');
+  await page.close();
+});
+
+test('an edit to only the visible h1 is changed when the metadata title stays the same', async () => {
+  const first = await archive(`${base}/h1only`);
+  expect(first.textChange.status).toBe('first');
+  routes['/h1only'][1] = h1Page('Harbour board approves the new pier budget after a long review');
+  const response = await archive(`${base}/h1only`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 2, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['a long']);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
 });

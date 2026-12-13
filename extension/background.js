@@ -8,6 +8,8 @@ import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
 import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
+import { urlKey, normalizeParagraphs, textHash, diffParagraphs } from './lib/textdiff.js';
+import { getText, putText } from './lib/storage.js';
 
 // Listen for messages from the popup
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -15,7 +17,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     // Triggered by popup — save an MHTML snapshot of the tab
     handleArchive(message.tabId)
       .then(result => sendResponse({ success: true, ...result }))
-      .catch(err => sendResponse({ success: false, error: err.message }));
+      .catch(err => sendResponse({ success: false, error: err.message, textChange: err.textChange }));
     return true; // Keep message channel open for async response
   }
 
@@ -92,6 +94,51 @@ async function captureMhtml(tabId) {
   }
 }
 
+// The libraries and article.js that read the article text; Reader Mode injects the same files (popup.js).
+const ARTICLE_FILES = ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'article.js'];
+
+/**
+ * The article text of the tab (see article.js): what Readability finds in a copy of the page that leaves out the
+ * elements the page hides; text that is only clipped or covered may be included. An error here never fails a save.
+ */
+async function extractText(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ARTICLE_FILES });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => articleText(document) });
+    if (result === undefined) throw new Error('the page text could not be read');
+    return { article: result };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+/**
+ * Compare the text of this save with the previous save of the same address and keep it for the next one.
+ * Never throws: a failure becomes `unavailable`, with the reason for the popup.
+ * @param {{ article?: object|null, error?: string }} extracted
+ * @param {string} url
+ * @param {{ savedAt: string, file: string, downloadId: number }} saved
+ */
+async function compareText({ article, error }, url, saved) {
+  try {
+    if (error) throw new Error(error);
+    // The title and the page's own h1 (when it differs) come first: Readability leaves out the h1 that resembles the title.
+    const body = article && normalizeParagraphs(article.paragraphs);
+    const paragraphs = article && [...new Set(normalizeParagraphs([article.title || '', article.headline || '']))].filter(h => !body.includes(h)).concat(body);
+    if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
+    const key = urlKey(url);
+    const previous = (await getText(key))?.current;
+    const current = { ...saved, title: article.title, headline: article.headline, byline: article.byline, paragraphs, sha256: await textHash(paragraphs) };
+    await putText({ key, current, previous });
+    if (!previous) return { status: 'first', key };
+    if (previous.sha256 === current.sha256) return { status: 'unchanged', key, since: previous.savedAt };
+    const { paragraphs: n, added, removed, numbers, differentView } = diffParagraphs(previous.paragraphs, paragraphs);
+    return { status: 'changed', key, since: previous.savedAt, paragraphs: n, added, removed, numbers, differentView };
+  } catch (err) {
+    return { status: 'unavailable', reason: err.message };
+  }
+}
+
 // shortcut: in memory, so a save that dies with the service worker frees its tab; persist it if saves ever outlive the worker.
 const saving = new Set(); // tabs with a save in progress
 
@@ -99,7 +146,7 @@ const saving = new Set(); // tabs with a save in progress
  * Save the tab as MHTML in Downloads/newsarchive. Unless timestamps are on, the extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
- * @returns {Promise<{ downloadId: number, filename: string }>}
+ * @returns {Promise<{ downloadId: number, filename: string, textChange: object }>}
  */
 async function handleArchive(tabId) {
   if (saving.has(tabId)) throw new Error('Already saving this tab.');
@@ -132,6 +179,7 @@ async function archiveTab(tabId) {
   await refuseReader();
   // A page can change its address and title while it is scrolled (history.pushState), so describe what was captured.
   const shown = await chrome.tabs.get(tabId);
+  const extracted = await extractText(tabId);
 
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
@@ -140,6 +188,9 @@ async function archiveTab(tabId) {
 
   const { id, filename } = await saveFile(mhtml, `newsarchive/${stamp} ${title}.mhtml`);
   const file = filename.split(/[\\/]/).pop();
+  const textChange = await compareText(extracted, shown.url, { savedAt: d.toISOString(), file, downloadId: id });
+  // A later failure still tells the popup how the text compared.
+  const fail = message => Object.assign(new Error(message), { textChange });
   let record;
   try {
     record = await buildRecord({
@@ -152,7 +203,7 @@ async function archiveTab(tabId) {
     // With "Ask where to save each file" on, the two files can end up in different folders.
     if (saved.filename !== `${filename}.json`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
   } catch (err) {
-    throw new Error(`Snapshot saved, but its record could not be written: ${err.message}`);
+    throw fail(`Snapshot saved, but its record could not be written: ${err.message}`);
   }
 
   // Opt-in (popup checkbox): only the snapshot's SHA-256 is sent, to the authorities in lib/timestamp.js.
@@ -162,8 +213,8 @@ async function archiveTab(tabId) {
       const saved = await saveFile(new Blob([tsr], { type: 'application/timestamp-reply' }), `newsarchive/${file}.tsr`, 'overwrite');
       if (saved.filename !== `${filename}.tsr`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
     } catch (err) {
-      throw new Error(`Snapshot saved, but it could not be timestamped: ${err.message}`);
+      throw fail(`Snapshot saved, but it could not be timestamped: ${err.message}`);
     }
   }
-  return { downloadId: id, filename };
+  return { downloadId: id, filename, textChange };
 }
