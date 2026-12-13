@@ -66,7 +66,8 @@ const routes = {
 <footer>Site footer</footer></body></html>`],
 };
 
-let server, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
+let tsaReply = () => null;
+let server, tsaServer, tsaHits, base, hits, context, worker, extensionId, downloadsDir, userDataDir;
 
 beforeAll(async () => {
   hits = [];
@@ -80,6 +81,24 @@ beforeAll(async () => {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
+
+  // The timestamp authorities' names resolve to this server and every other name fails to resolve, so the
+  // extension's request is answered by the test and nothing can reach a real host. Playwright cannot route a
+  // service worker's fetch by default, so this is done in the browser's resolver, not in the extension.
+  tsaHits = [];
+  tsaServer = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const hit = { host: req.headers.host, type: req.headers['content-type'], method: req.method, body: Buffer.concat(chunks) };
+      hit.reply = tsaReply(hit);
+      tsaHits.push(hit);
+      if (hit.reply) res.writeHead(200, { 'content-type': 'application/timestamp-reply' }).end(hit.reply);
+      else res.writeHead(500).end('error');
+    });
+  });
+  await new Promise(resolve => tsaServer.listen(0, '127.0.0.1', resolve));
+  const tsaPort = tsaServer.address().port;
 
   // Point Chrome's download directory at a temp dir through its profile.
   downloadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'newsarchive-dl-'));
@@ -96,7 +115,10 @@ beforeAll(async () => {
     ...(process.env.CHROMIUM_EXECUTABLE
       ? { executablePath: process.env.CHROMIUM_EXECUTABLE }
       : { channel: 'chromium' }),
-    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+    args: [
+      `--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`,
+      `--host-resolver-rules=MAP timestamp.digicert.com 127.0.0.1:${tsaPort}, MAP time.certum.pl 127.0.0.1:${tsaPort}, MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`,
+    ],
   });
   // Playwright renames downloads to GUIDs; hand them back to Chrome so chrome.downloads
   // keeps the extension's file names and our profile's download directory.
@@ -109,6 +131,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (context) await context.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  if (tsaServer) await new Promise(resolve => tsaServer.close(resolve));
   fs.rmSync(downloadsDir, { recursive: true, force: true });
   fs.rmSync(userDataDir, { recursive: true, force: true });
   fs.rmSync(path.join(EXTENSION, '_metadata'), { recursive: true, force: true });
@@ -445,4 +468,84 @@ test('the extension has no archive.* access and no bypass action, and saving con
     context.off('request', onRequest);
   }
   expect(requested.filter(u => !u.startsWith(base) && !/^(chrome-extension|data|blob|about):/.test(u))).toEqual([]);
+});
+
+// ── Timestamps ────────────────────────────────────────────────────────────
+
+// A TimeStampResp as far as the extension checks it: status 0 (granted), then a token SEQUENCE holding the
+// request's message imprint (bytes 5-55 of the request).
+const grant = body => Buffer.concat([Buffer.from('303a' + '3003020100' + '3033', 'hex'), body.subarray(5, 56)]);
+// What `openssl ts -query -sha256 -cert -no_nonce` writes for `digest`: the fixture with its digest replaced.
+const expectedRequest = digest => {
+  const probe = fs.readFileSync(path.join(__dirname, '../fixtures/timestamp/probe.tsq'));
+  return Buffer.concat([probe.subarray(0, 24), Buffer.from(digest, 'hex'), probe.subarray(24 + 32)]);
+};
+const setTimestampOption = async on => {
+  const popup = await openExtensionPage();
+  await popup.evaluate(v => chrome.storage.local.set({ timestampNewSnapshots: v }), on);
+  await popup.close();
+};
+
+test('the popup offers the timestamp option, off by default and remembered', async () => {
+  let popup = await openExtensionPage();
+  expect(await popup.isChecked('#timestamp-opt')).toBe(false);
+  expect(await popup.textContent('label:has(#timestamp-opt)')).toMatch(/only the snapshot's SHA-256 fingerprint[^]*DigiCert[^]*Certum/);
+  await popup.check('#timestamp-opt');
+  await popup.close();
+  popup = await openExtensionPage();
+  expect(await popup.isChecked('#timestamp-opt')).toBe(true);
+  await popup.uncheck('#timestamp-opt');
+  await popup.close();
+  popup = await openExtensionPage();
+  expect(await popup.isChecked('#timestamp-opt')).toBe(false);
+  await popup.close();
+});
+
+test('with the option off nothing is sent to an authority and no .tsr is written', async () => {
+  tsaHits.length = 0;
+  const response = await archive(`${base}/article`);
+  expect(response.success).toBe(true);
+  expect(tsaHits).toEqual([]);
+  expect(fs.existsSync(`${response.filename}.tsr`)).toBe(false);
+});
+
+test('with the option on, sends the exact TimeStampReq to DigiCert, then Certum, and saves the response', async () => {
+  await setTimestampOption(true);
+  try {
+    tsaHits.length = 0;
+    tsaReply = hit => (hit.host.startsWith('timestamp.digicert.com') ? null : grant(hit.body)); // DigiCert is down
+    const response = await archive(`${base}/article`);
+    expect(response.error).toBeUndefined();
+    expect(response.success).toBe(true);
+
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(response.filename)).digest('hex');
+    expect(tsaHits.map(h => h.host)).toEqual([expect.stringMatching(/^timestamp\.digicert\.com/), expect.stringMatching(/^time\.certum\.pl/)]);
+    for (const hit of tsaHits) {
+      expect(hit).toMatchObject({ method: 'POST', type: 'application/timestamp-query' });
+      expect(hit.body).toEqual(expectedRequest(digest));
+    }
+    expect(fs.readFileSync(`${response.filename}.tsr`)).toEqual(tsaHits[1].reply);
+  } finally {
+    await setTimestampOption(false);
+  }
+});
+
+test('when no authority gives an acceptable response the snapshot and record stay, with no .tsr', async () => {
+  await setTimestampOption(true);
+  try {
+    tsaHits.length = 0;
+    // DigiCert answers with a granted response for some other hash; Certum is down.
+    tsaReply = hit => (hit.host.startsWith('timestamp.digicert.com') ? grant(expectedRequest('00'.repeat(32))) : null);
+    const before = fs.readdirSync(path.join(downloadsDir, 'newsarchive'));
+    const response = await archive(`${base}/article`);
+    expect(response.success).toBe(false);
+    expect(response.error).toMatch(/^Snapshot saved, but it could not be timestamped: DigiCert: .*; Certum: HTTP 500$/);
+    expect(tsaHits).toHaveLength(2);
+    const added = fs.readdirSync(path.join(downloadsDir, 'newsarchive')).filter(f => !before.includes(f)).sort();
+    expect(added).toHaveLength(2);
+    expect(added[1]).toBe(`${added[0]}.json`);
+    expect(added.some(f => f.endsWith('.tsr'))).toBe(false);
+  } finally {
+    await setTimestampOption(false);
+  }
 });

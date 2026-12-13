@@ -223,11 +223,17 @@ a:hover {
   overflow-y: auto;
 }
 
+.option,
 .third-party {
   font-size: 11px;
   margin-bottom: 8px;
 }
 
+.option {
+  display: block;
+}
+
+.option .hint,
 .third-party .hint {
   display: block;
   color: #8b949e;

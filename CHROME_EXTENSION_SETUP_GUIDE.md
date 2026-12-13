@@ -218,7 +218,7 @@ This removes the extension and its settings. Your saved `.mhtml` files in `Downl
 
 ## Privacy and Safety
 
-- When you save a page, the extension sends nothing to other services. Scrolling only lets the page load what it would load anyway
+- Unless you turn on timestamps (see [extension/README.md](extension/README.md#timestamping-new-snapshots)), when you save a page the extension sends nothing to other services. Scrolling only lets the page load what it would load anyway
 - It does **not** track you or collect any analytics
 - It only saves a page when you click **"Save snapshot"**
 - Saved pages are files in your Downloads folder

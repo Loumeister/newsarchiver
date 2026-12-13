@@ -6,6 +6,7 @@
 
 import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
+import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
 
 // Listen for messages from the popup
@@ -220,7 +221,7 @@ async function captureMhtml(tabId) {
 const saving = new Set(); // tabs with a save in progress
 
 /**
- * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
+ * Save the tab as MHTML in Downloads/newsarchive. Unless timestamps are on, the extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
@@ -264,8 +265,9 @@ async function archiveTab(tabId) {
 
   const { id, filename } = await saveFile(mhtml, `newsarchive/${stamp} ${title}.mhtml`);
   const file = filename.split(/[\\/]/).pop();
+  let record;
   try {
-    const record = await buildRecord({
+    record = await buildRecord({
       url: shown.url, title: shown.title, savedAt: d, file,
       bytes: new Uint8Array(await mhtml.arrayBuffer()),
       extensionVersion: chrome.runtime.getManifest().version,
@@ -276,6 +278,17 @@ async function archiveTab(tabId) {
     if (saved.filename !== `${filename}.json`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
   } catch (err) {
     throw new Error(`Snapshot saved, but its record could not be written: ${err.message}`);
+  }
+
+  // Opt-in (popup checkbox): only the snapshot's SHA-256 is sent, to the authorities in lib/timestamp.js.
+  if ((await chrome.storage.local.get({ timestampNewSnapshots: false })).timestampNewSnapshots) {
+    try {
+      const tsr = await requestTimestamp(JSON.parse(record).sha256);
+      const saved = await saveFile(new Blob([tsr], { type: 'application/timestamp-reply' }), `newsarchive/${file}.tsr`, 'overwrite');
+      if (saved.filename !== `${filename}.tsr`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
+    } catch (err) {
+      throw new Error(`Snapshot saved, but it could not be timestamped: ${err.message}`);
+    }
   }
   return { downloadId: id, filename };
 }

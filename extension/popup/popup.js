@@ -36,6 +36,11 @@ readerBtn.addEventListener('click', async () => {
   }
 });
 
+// ── Timestamp option: off unless the user turns it on ─────────────────────
+const timestampOpt = document.getElementById('timestamp-opt');
+chrome.storage.local.get({ timestampNewSnapshots: false }).then(r => { timestampOpt.checked = r.timestampNewSnapshots; });
+timestampOpt.addEventListener('change', () => chrome.storage.local.set({ timestampNewSnapshots: timestampOpt.checked }));
+
 // ── Save Snapshot ─────────────────────────────────────────────────────────
 archiveBtn.addEventListener('click', async () => {
   archiveBtn.disabled = true;
