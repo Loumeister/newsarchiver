@@ -28,7 +28,7 @@ The snapshot is exactly what your browser shows, logged in or not. Only `http(s)
 
 ### Reader Mode
 
-Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
+Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It finds the article with Mozilla Readability (the library behind Firefox's Reader View); when no article is detected, it shows a best guess with a note saying so. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
 
 ### Opening a snapshot
 

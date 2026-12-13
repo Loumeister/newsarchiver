@@ -66,8 +66,8 @@ const routes = {
   '/reader-noisy': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Noisy fixture</title></head><body>
 <nav><ul><li><a href="/a">Home</a></li><li><a href="/b">Sport</a></li></ul>Navigation block</nav>
 <div id="content"><h1>Harbour plan approved</h1>
-<p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p><p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p>
-<div class="ad-break">Advertisement</div>
+<p id="noisy-handler" onclick="window.ran = 1">The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p><p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p>
+<div class="ad-break">Advertisement</div><script>window.ran = 0;</script>
 <p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p></div>
 <aside class="related"><h3>Related articles</h3><ul><li><a href="/x">Other story one</a></li><li><a href="/y">Other story two</a></li></ul></aside>
 </body></html>`],
@@ -335,6 +335,15 @@ test('exports legacy snapshots losslessly', async () => {
   await popup.close();
 });
 
+// The same call the popup's Reader Mode button makes: its file list, read from popup.js.
+async function injectReader(popup, url) {
+  const files = JSON.parse(/files: (\[[^\]]*'reader\.js'\])/.exec(fs.readFileSync(path.join(EXTENSION, 'popup/popup.js'), 'utf8'))[1].replace(/'/g, '"'));
+  await popup.evaluate(async ([u, files]) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
+  }, [url, files]);
+}
+
 test('Reader Mode shows the article and changes no cookies or localStorage', async () => {
   const page = await context.newPage();
   await page.goto(`${base}/reader`, { waitUntil: 'load' });
@@ -345,12 +354,8 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   });
   const before = await state();
 
-  // The same call the popup's Reader Mode button makes.
   const popup = await openExtensionPage();
-  await popup.evaluate(async (u) => {
-    const [tab] = await chrome.tabs.query({ url: u });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
-  }, `${base}/reader`);
+  await injectReader(popup, `${base}/reader`);
   await popup.close();
 
   await page.waitForSelector('#reader-root');
@@ -358,7 +363,7 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   expect(text).toContain('Reader headline');
   expect(text).toContain('Reader article text.');
   expect(text).not.toContain('Site navigation');
-  expect(text).toContain('No article was detected'); // injected without Readability, so the fallback says so
+  expect(text).toContain('No article was detected'); // Readability finds no article here, so the fallback says so
   expect(await page.isVisible('nav')).toBe(false); // the page behind the reader is hidden
   // The copy carries none of the page's scripts or inline handlers.
   expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
@@ -369,11 +374,14 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
 test('Reader Mode uses Readability to drop navigation, related articles and ads', async () => {
   const page = await context.newPage();
   await page.goto(`${base}/reader-noisy`, { waitUntil: 'load' });
+  await page.evaluate(() => { document.cookie = 'seen=1; path=/'; localStorage.setItem('k', 'v'); });
+  const state = async () => ({
+    cookies: await context.cookies(base),
+    storage: await page.evaluate(() => JSON.stringify(localStorage)),
+  });
+  const before = await state();
   const popup = await openExtensionPage();
-  await popup.evaluate(async (u) => {
-    const [tab] = await chrome.tabs.query({ url: u });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['vendor/readability/Readability.js', 'reader.js'] });
-  }, `${base}/reader-noisy`);
+  await injectReader(popup, `${base}/reader-noisy`);
   await popup.close();
 
   await page.waitForSelector('#reader-root');
@@ -381,6 +389,14 @@ test('Reader Mode uses Readability to drop navigation, related articles and ads'
   expect(text).toContain('The council voted on Tuesday');
   for (const noise of ['Navigation block', 'Related articles', 'Other story one', 'Advertisement']) expect(text).not.toContain(noise);
   expect(text).not.toContain('No article was detected');
+  expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
+  expect(await state()).toEqual(before);
+  expect(await page.isVisible('nav')).toBe(false);
+
+  await page.click('#reader-exit'); // Exit restores the page
+  await page.waitForSelector('#reader-root', { state: 'detached' });
+  expect(await page.isVisible('nav')).toBe(true);
+  expect(await page.innerText('nav')).toContain('Navigation block');
   await page.close();
 });
 
