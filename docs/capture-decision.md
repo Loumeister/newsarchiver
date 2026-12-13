@@ -75,7 +75,7 @@ Replace the custom pipeline with the browser's own capture:
 - Before the old storage goes, the popup offers a one-time export of snapshots already in IndexedDB, so nothing is lost.
 - Optional: a separate **Open on archive.today** action, clearly labelled as sending the URL to a third party, never automatic.
 
-Delete what this makes unnecessary: the server (`src/`, its tests, and the `playwright`, `express`, `cheerio`, `node-fetch`, `mime-types` and `dotenv` dependencies), the extension's custom asset/rewrite/storage/viewer/offscreen code, and the Googlebot, Google Cache and automatic archive.is paths. The ad blocker from #22 is independent and stays. The site handlers and paywall-unlock code (`src/sites`, `extension/rules.json`, the bypass actions in `content.js` and `background.js`) do stand in the way, because they spoof Googlebot and send URLs to third parties by default; the accepted option A removes them.
+Delete what this makes unnecessary: the server (`src/`, its tests, and the `playwright`, `express`, `cheerio`, `node-fetch`, `mime-types` and `dotenv` dependencies), the extension's custom asset/rewrite/storage/viewer/offscreen code, and the Googlebot, Google Cache and automatic archive.is paths. The ad blocker from #22 is independent and stays (it was removed later; see Update). The site handlers and paywall-unlock code (`src/sites`, `extension/rules.json`, the bypass actions in `content.js` and `background.js`) do stand in the way, because they spoof Googlebot and send URLs to third parties by default; the accepted option A removes them.
 
 Why this and not SingleFile: it is a few dozen lines on a browser API instead of a dependency, keeps the repository's ISC licence, and is two to three times faster. Its costs are system fonts instead of web fonts, partial loss of web-component styling, and Chromium-only replay. If those matter in practice, the capture call can be swapped for SingleFile behind the same button (AGPL-3.0 then applies to the extension).
 
@@ -87,6 +87,4 @@ Limits that remain: the snapshot is only as complete as the page at the moment o
 2. Remove the server and the custom pipeline; update README and setup guide. Server snapshots already under `data/` stay on disk; the PR documents how to keep or export them.
 3. Remove the bypass paths and site handlers; optionally add the explicit archive.today action.
 
-## Update
-
-The ad blocker from #22 was removed in #42; use uBlock Origin Lite instead.
+Update: the ad blocker from #22 was removed in #42; use uBlock Origin Lite instead.

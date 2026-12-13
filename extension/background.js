@@ -29,14 +29,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 // ── Leftovers of older versions ───────────────────────────────────────────
 //
 // Removed ad blocker and bypass settings. Registered content scripts and stored
-// settings outlive an update, so drop them once. Each removal tolerates absence.
-// Dynamic declarativeNetRequest rules (1, 9001) cannot be removed here: the API
-// is undefined without its permission.
-chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.scripting.unregisterContentScripts({ ids: ['newsarchive-adblock-scriptlets'] }).catch(() => {});
-  await chrome.storage.local.remove(['adBlockEnabled', 'adBlockAllowlist']).catch(() => {});
-  await chrome.storage.sync.remove(['autoBypass', 'customRules', 'openInNewTab']).catch(() => {});
-});
+// settings outlive an update, so drop them once; each removal is independent and
+// tolerates absence. A leftover dynamic allow rule (9001) cannot be removed without
+// the declarativeNetRequest permission, and needs no removal: an allow rule only
+// overrides rules of its own extension, and this one has none left.
+chrome.runtime.onInstalled.addListener(() => Promise.allSettled([
+  chrome.scripting.unregisterContentScripts({ ids: ['newsarchive-adblock-scriptlets'] }),
+  chrome.storage.local.remove(['adBlockEnabled', 'adBlockAllowlist']),
+  chrome.storage.sync.remove(['autoBypass', 'customRules', 'openInNewTab']),
+]));
 
 // ── Save snapshot (MHTML) ─────────────────────────────────────────────────
 
