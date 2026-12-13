@@ -69,6 +69,9 @@ archiveBtn.addEventListener('click', async () => {
     archiveBtn.disabled = false;
     // Also after an error: "Snapshot saved, but its record could not be written" still saved a file.
     await loadSnapshots();
+    // The save may have stored this article's text; an earlier "cleared" line no longer holds.
+    textsResult.className = 'status';
+    await loadTexts();
   }
 });
 
@@ -205,9 +208,14 @@ const textsNo = document.getElementById('texts-no');
 const textsResult = document.getElementById('texts-result');
 
 let textCount = 0;
+/** Show how many pages have stored texts; never throws, a failure is shown in the count line. */
 async function loadTexts() {
-  textCount = await countTexts();
-  textsText.textContent = textCount ? `Article texts are stored for ${textCount} page${textCount === 1 ? '' : 's'}.` : 'No article texts are stored.';
+  try {
+    textCount = await countTexts();
+    textsText.textContent = textCount ? `Article texts are stored for ${textCount} page${textCount === 1 ? '' : 's'}.` : 'No article texts are stored.';
+  } catch (err) {
+    textsText.textContent = `Could not read stored texts: ${err.message}`;
+  }
   askClear(false);
 }
 
@@ -221,7 +229,8 @@ function askClear(ask, focus = false) {
 
 textsClear.addEventListener('click', () => askClear(true, true));
 textsNo.addEventListener('click', () => askClear(false, true));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !textsConfirm.hidden) askClear(false, true); });
+// preventDefault: an unhandled Escape closes the whole popup.
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !textsConfirm.hidden) { e.preventDefault(); askClear(false, true); } });
 document.getElementById('texts-yes').addEventListener('click', async () => {
   try {
     await clearTexts();
@@ -232,14 +241,10 @@ document.getElementById('texts-yes').addEventListener('click', async () => {
     return;
   }
   // The clear is done; a failure to read the count afterwards must not say otherwise.
+  textCount = 0;
   textsResult.textContent = 'Stored article texts cleared.';
   textsResult.className = 'status visible success';
-  try {
-    await loadTexts();
-  } catch (err) {
-    askClear(false);
-    textsText.textContent = `Could not read stored texts: ${err.message}`;
-  }
+  await loadTexts();
   textsText.focus(); // Clear is hidden now; keep focus on a visible element
 });
 
@@ -250,4 +255,4 @@ function esc(str) {
 
 loadSnapshots();
 loadLegacy().catch(err => { legacyEl.hidden = true; console.warn('Could not read legacy snapshots:', err); });
-loadTexts().catch(err => { textsText.textContent = `Could not read stored texts: ${err.message}`; });
+loadTexts();

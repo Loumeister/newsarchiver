@@ -1168,11 +1168,14 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   expect(fs.existsSync(`${saved.filename}.json`)).toBe(true);
   await popup.evaluate(() => chrome.storage.local.set({ timestampNewSnapshots: false }));
   await popup.reload();
-  expect(await popup.innerText('#texts-text')).toBe('No article texts are stored.');
+  await popup.waitForFunction(() => document.getElementById('texts-text').textContent === 'No article texts are stored.');
   await popup.close();
 
   const again = await saveViaPopup(url);
   expect(again.line).toBe('No earlier text of this article is stored to compare with.');
+  // The open popup counts the text this save stored and offers Clear again.
+  await again.popup.waitForFunction(() => document.getElementById('texts-text').textContent === 'Article texts are stored for 1 page.');
+  expect(await again.popup.isVisible('#texts-clear')).toBe(true);
   await again.popup.close();
 });
 
