@@ -5,6 +5,7 @@
  */
 
 import { sanitizeFilename, saveFile } from './lib/files.js';
+import { buildRecord } from './lib/record.js';
 import { exportLegacy } from './lib/legacy-export.js';
 
 // Listen for messages from the popup
@@ -253,12 +254,28 @@ async function archiveTab(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);
   await refuseReader();
+  // A page can change its address and title while it is scrolled (history.pushState), so describe what was captured.
+  const shown = await chrome.tabs.get(tabId);
 
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
-  const title = sanitizeFilename(tab.title) || sanitizeFilename(new URL(tab.url).hostname);
+  const title = sanitizeFilename(shown.title) || sanitizeFilename(new URL(shown.url).hostname);
 
   const { id, filename } = await saveFile(mhtml, `newsarchive/${stamp} ${title}.mhtml`);
+  const file = filename.split(/[\\/]/).pop();
+  try {
+    const record = await buildRecord({
+      url: shown.url, title: shown.title, savedAt: d, file,
+      bytes: new Uint8Array(await mhtml.arrayBuffer()),
+      extensionVersion: chrome.runtime.getManifest().version,
+    });
+    // The record belongs to this file name, so replace a stale one left by a deleted snapshot.
+    const saved = await saveFile(new Blob([record], { type: 'application/json' }), `newsarchive/${file}.json`, 'overwrite');
+    // With "Ask where to save each file" on, the two files can end up in different folders.
+    if (saved.filename !== `${filename}.json`) throw new Error(`it was saved as ${saved.filename}, not next to the snapshot`);
+  } catch (err) {
+    throw new Error(`Snapshot saved, but its record could not be written: ${err.message}`);
+  }
   return { downloadId: id, filename };
 }

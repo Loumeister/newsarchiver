@@ -20,6 +20,10 @@ A Chrome extension that saves the page you are looking at as a single `.mhtml` f
 3. Click **Save snapshot**
 4. The extension scrolls through the page once and waits (at most 10 s) for the images and CSS backgrounds that loads, asks Chrome to capture it, and saves it as `Downloads/newsarchive/YYYY-MM-DD HHmm <title>.mhtml`
 
+Next to each snapshot the extension writes a record, `<snapshot file name>.json`, with the page address (`url`), its `title`, the save time in UTC (`savedAt`), the snapshot's file name as Chrome saved it (`file`), its size (`bytes`), the SHA-256 of its bytes in lowercase hex (`sha256`) and the `extensionVersion`. If the record cannot be written, the snapshot stays and the save reports `Snapshot saved, but its record could not be written: <reason>`.
+
+The record shows that the file is unchanged since the record was written: hash the snapshot and compare. It does not prove what the publisher served, and anyone who holds both files can rewrite the record. Snapshots saved by earlier versions of the extension have no record.
+
 The snapshot is exactly what your browser shows, logged in or not. Only `http(s)` pages can be saved. The extension itself contacts no other host when saving; the page only loads what it would load if you scrolled it (see [Privacy](#privacy)).
 
 ### Reader Mode
