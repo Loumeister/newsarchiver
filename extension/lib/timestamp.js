@@ -32,39 +32,41 @@ function hexToBytes(hex) {
 }
 
 /**
- * Accept a TimeStampResp only if its PKIStatus is granted (0) or grantedWithMods (1) and it
- * contains the request's SHA-256 imprint. Throws an Error naming the reason otherwise.
- * shortcut: finds the imprint bytes instead of walking to TSTInfo and does not check the
- * signature or certificates; `openssl ts -verify` does that, so upgrade only if the extension must.
+ * Accept a TimeStampResp only if it is one well-formed DER SEQUENCE with nothing after it, its
+ * PKIStatus is granted (0), it carries a timeStampToken, and that token contains the request's
+ * SHA-256 imprint. Throws an Error naming the reason otherwise.
+ * shortcut: finds the imprint bytes inside the token instead of walking to TSTInfo and does not
+ * check the signature or certificates; `openssl ts -verify` does that, so upgrade only if the extension must.
  */
-export function checkResponse(response, digestHex) {
-  // SEQUENCE { SEQUENCE { INTEGER status, ... }, timeStampToken OPTIONAL }
-  const r = response;
-  let pos = 0;
-  const header = () => { // returns the content start of the element at pos, and its end
-    if (pos + 2 > r.length) throw new Error('the response is not a timestamp response');
-    let size = r[pos + 1], start = pos + 2;
+export function checkResponse(r, digestHex) {
+  const notResponse = () => new Error('the response is not a timestamp response');
+  // The DER element with tag `tag` at `at`, which must end by `limit`: its content start and end.
+  const element = (at, limit, tag) => {
+    if (at + 2 > limit || r[at] !== tag) throw notResponse();
+    let size = r[at + 1], start = at + 2;
     if (size & 0x80) {
       const n = size & 0x7f;
-      if (n < 1 || n > 4 || start + n > r.length) throw new Error('the response is not a timestamp response');
+      if (n < 1 || n > 4 || start + n > limit) throw notResponse();
       size = 0;
       for (let i = 0; i < n; i++) size = size * 256 + r[start + i];
       start += n;
     }
-    if (start + size > r.length) throw new Error('the response is truncated');
-    return [start, start + size];
+    if (start + size > limit) throw new Error('the response is truncated');
+    return { start, end: start + size };
   };
-  if (r[0] !== 0x30) throw new Error('the response is not a timestamp response');
-  [pos] = header();
-  if (r[pos] !== 0x30) throw new Error('the response is not a timestamp response');
-  [pos] = header();
-  if (r[pos] !== 0x02) throw new Error('the response is not a timestamp response');
-  const [start, end] = header();
-  if (end - start !== 1) throw new Error('the response is not a timestamp response');
-  const status = r[start];
-  if (status > 1) throw new Error(`the authority refused (PKIStatus ${status})`);
+  // TimeStampResp ::= SEQUENCE { status PKIStatusInfo (a SEQUENCE starting with INTEGER), timeStampToken ContentInfo OPTIONAL }
+  const resp = element(0, r.length, 0x30);
+  if (resp.end !== r.length) throw notResponse();
+  const info = element(resp.start, resp.end, 0x30);
+  const status = element(info.start, info.end, 0x02);
+  if (status.end - status.start !== 1) throw notResponse();
+  if (r[status.start] !== 0) throw new Error(`the authority did not grant a timestamp (PKIStatus ${r[status.start]})`);
+  if (info.end === resp.end) throw new Error('the response has no timestamp token');
+  const token = element(info.end, resp.end, 0x30);
+  if (token.end !== resp.end) throw notResponse();
   const imprint = hexToBytes(imprintHex(digestHex));
-  const found = r.some((_, i) => i + imprint.length <= r.length && imprint.every((b, j) => r[i + j] === b));
+  const inToken = r.subarray(token.start, token.end);
+  const found = inToken.some((_, i) => i + imprint.length <= inToken.length && imprint.every((b, j) => inToken[i + j] === b));
   if (!found) throw new Error("the response does not contain the snapshot's hash");
 }
 

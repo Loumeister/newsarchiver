@@ -47,6 +47,21 @@ describe('checkResponse', () => {
     expect(() => checkResponse(new Uint8Array(), PROBE)).toThrow(/not a timestamp response/);
   });
 
+  test('rejects bytes outside the response, a granted status without a token, and grantedWithMods', () => {
+    const hex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+    const imprint = `3031300d0609608648016503040201050004 20${PROBE}`.replace(/ /g, '');
+    // A granted status followed by the imprint outside any SEQUENCE.
+    expect(() => checkResponse(hex(`30053003020100${imprint}`), PROBE)).toThrow(/not a timestamp response/);
+    // A real response with bytes appended.
+    expect(() => checkResponse(Uint8Array.from([...REAL, 0x00]), PROBE)).toThrow(/not a timestamp response/);
+    // Granted, but no timeStampToken.
+    expect(() => checkResponse(hex('30053003020100'), PROBE)).toThrow(/no timestamp token/);
+    // grantedWithMods (1) is not "granted".
+    const mods = REAL.slice();
+    mods[REAL.indexOf(0x02) + 2] = 1;
+    expect(() => checkResponse(mods, PROBE)).toThrow(/PKIStatus 1/);
+  });
+
   test('rejects a refusal even if it carries the hash', () => {
     const refused = REAL.slice();
     refused[REAL.indexOf(0x02) + 2] = 2; // PKIStatus rejection
