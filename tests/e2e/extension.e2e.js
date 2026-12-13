@@ -1111,6 +1111,14 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   expect(saved.textChange.status).toBe('first');
   expect((await archive(url)).textChange.status).toBe('unchanged');
 
+  // The stored row now has an earlier and a later text: its diff page works before clearing.
+  const diff = await context.newPage();
+  const errors = [];
+  diff.on('pageerror', e => errors.push(e.message));
+  await diff.goto(diffUrl(url));
+  await diff.waitForFunction(() => document.getElementById('message').textContent);
+  expect(await diff.innerText('#message')).toBe('No change in the extracted article text.');
+
   const popup = await openExtensionPage();
   await popup.evaluate(async () => {
     const storage = await import(chrome.runtime.getURL('lib/storage.js'));
@@ -1125,7 +1133,17 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   await popup.click('#texts-clear');
   expect(await storedRow(url)).toBeDefined(); // one click deletes nothing
   expect(await popup.isVisible('#texts-yes')).toBe(true);
+  expect(await popup.evaluate(() => document.activeElement.id)).toBe('texts-no');
+  expect(await popup.getAttribute('#texts-confirm', 'role')).toBe('group');
+  expect(await popup.getAttribute('#texts-result', 'role')).toBe('status');
   await popup.click('#texts-no');
+  expect(await popup.evaluate(() => document.activeElement.id)).toBe('texts-clear');
+  expect(await storedRow(url)).toBeDefined();
+
+  await popup.click('#texts-clear');
+  await popup.keyboard.press('Escape');
+  expect(await popup.isVisible('#texts-yes')).toBe(false);
+  expect(await popup.evaluate(() => document.activeElement.id)).toBe('texts-clear');
   expect(await storedRow(url)).toBeDefined();
 
   await popup.click('#texts-clear');
@@ -1133,6 +1151,13 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   await popup.waitForFunction(() => document.getElementById('texts-text').textContent === 'No article texts are stored.');
   expect(await popup.isVisible('#texts-clear')).toBe(false);
   expect(await popup.innerText('#texts-result')).toBe('Stored article texts cleared.');
+  expect(await popup.evaluate(() => document.activeElement.id)).toBe('texts-text');
+
+  await diff.reload();
+  await diff.waitForFunction(() => document.getElementById('message').textContent);
+  expect(await diff.innerText('#message')).toBe('No earlier text is stored for this address.');
+  expect(errors).toEqual([]);
+  await diff.close();
 
   const rest = await popup.evaluate(async () => {
     const storage = await import(chrome.runtime.getURL('lib/storage.js'));
@@ -1149,15 +1174,6 @@ test('Clear needs a second confirmation, then empties only the texts, and the ne
   const again = await saveViaPopup(url);
   expect(again.line).toBe('No earlier text of this article is stored to compare with.');
   await again.popup.close();
-
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  await page.goto(diffUrl(`${base}/nothing-stored`));
-  await page.waitForFunction(() => document.getElementById('message').textContent);
-  expect(await page.innerText('#message')).toBe('No earlier text is stored for this address.');
-  expect(errors).toEqual([]);
-  await page.close();
 });
 
 test('when clearing fails the popup says why and not that the texts were cleared', async () => {
@@ -1176,4 +1192,26 @@ test('when clearing fails the popup says why and not that the texts were cleared
   expect(await popup.innerText('#texts-text')).toMatch(/^Article texts are stored/);
   await popup.close();
   expect(await storedRow('fail-clear')).toBeDefined();
+});
+
+test('when only reading the count fails after a clear, the popup still says the texts were cleared', async () => {
+  const popup = await openExtensionPage();
+  await popup.evaluate(async () => {
+    const storage = await import(chrome.runtime.getURL('lib/storage.js'));
+    await storage.putText({ key: 'count-fails', current: { savedAt: new Date().toISOString() } });
+  });
+  await popup.reload();
+  await popup.waitForSelector('#texts-clear:not([hidden])');
+  await popup.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    let calls = 0;
+    indexedDB.open = (...a) => { if (++calls > 1) throw new Error('count is broken'); return open(...a); };
+  });
+  await popup.click('#texts-clear');
+  await popup.click('#texts-yes');
+  await popup.waitForFunction(() => document.getElementById('texts-text').textContent.startsWith('Could not read'));
+  expect(await popup.innerText('#texts-text')).toBe('Could not read stored texts: count is broken');
+  expect(await popup.innerText('#texts-result')).toBe('Stored article texts cleared.');
+  await popup.close();
+  expect(await storedRow('count-fails')).toBeUndefined();
 });

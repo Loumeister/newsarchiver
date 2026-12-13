@@ -37,14 +37,14 @@
     </div>
 
     <div class="texts">
-      <p id="texts-text"></p>
+      <p id="texts-text" tabindex="-1"></p>
       <button id="texts-clear" class="btn btn-outline" hidden>Clear</button>
-      <span id="texts-confirm" hidden>
-        Delete the stored article texts? Snapshots are not touched.
+      <span id="texts-confirm" role="group" aria-labelledby="texts-question" hidden>
+        <span id="texts-question">Delete the stored article texts? Snapshots are not touched.</span>
         <button id="texts-yes" class="btn btn-sm">Yes, delete</button>
         <button id="texts-no" class="btn btn-sm">Cancel</button>
       </span>
-      <div id="texts-result" class="status"></div>
+      <div id="texts-result" class="status" role="status"></div>
     </div>
 
     <div class="footer">

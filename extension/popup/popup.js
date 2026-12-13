@@ -201,6 +201,7 @@ chrome.storage.session.get(EXPORT_KEY).then(r => renderExport(r[EXPORT_KEY]));
 const textsText = document.getElementById('texts-text');
 const textsClear = document.getElementById('texts-clear');
 const textsConfirm = document.getElementById('texts-confirm');
+const textsNo = document.getElementById('texts-no');
 const textsResult = document.getElementById('texts-result');
 
 let textCount = 0;
@@ -211,24 +212,35 @@ async function loadTexts() {
 }
 
 // Clearing needs a second click on "Yes, delete" in the popup itself.
-function askClear(ask) {
+// Focus starts on the safe choice (Cancel) and goes back to Clear when the question closes.
+function askClear(ask, focus = false) {
   textsClear.hidden = ask || textCount === 0;
   textsConfirm.hidden = !ask;
+  if (focus) (ask ? textsNo : textsClear).focus();
 }
 
-textsClear.addEventListener('click', () => askClear(true));
-document.getElementById('texts-no').addEventListener('click', () => askClear(false));
+textsClear.addEventListener('click', () => askClear(true, true));
+textsNo.addEventListener('click', () => askClear(false, true));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !textsConfirm.hidden) askClear(false, true); });
 document.getElementById('texts-yes').addEventListener('click', async () => {
   try {
     await clearTexts();
-    await loadTexts();
-    textsResult.textContent = 'Stored article texts cleared.';
-    textsResult.className = 'status visible success';
   } catch (err) {
-    askClear(false);
+    askClear(false, true);
     textsResult.textContent = `Could not clear stored texts: ${err.message}`;
     textsResult.className = 'status visible error';
+    return;
   }
+  // The clear is done; a failure to read the count afterwards must not say otherwise.
+  textsResult.textContent = 'Stored article texts cleared.';
+  textsResult.className = 'status visible success';
+  try {
+    await loadTexts();
+  } catch (err) {
+    askClear(false);
+    textsText.textContent = `Could not read stored texts: ${err.message}`;
+  }
+  textsText.focus(); // Clear is hidden now; keep focus on a visible element
 });
 
 function esc(str) {
