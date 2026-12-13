@@ -34,8 +34,8 @@ const BIG = bigBmp();
 const TITLE = 'Fixture: "Article" / <test>?';
 
 // An article that passes isProbablyReaderable; the text is HTML, so a test can put escaped markup in it.
-const editsPage = paragraphs => `<!doctype html><html><head><meta charset="utf-8"><title>Harbour budget</title></head><body>
-<nav>Site menu</nav><article><h1>Harbour budget</h1>${paragraphs.map(p => `<p>${p}</p>`).join('')}</article></body></html>`;
+const editsPage = (paragraphs, title = 'Harbour budget') => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>
+<nav>Site menu</nav><article><h1>${title}</h1>${paragraphs.map(p => `<p>${p}</p>`).join('')}</article></body></html>`;
 const EDITS = [
   'The harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs for dredging, quay repairs and the maintenance of the old lighthouse on the western breakwater.',
   'The board said it expects to spend 14 million euros on the new pier, which will open to ferries in the spring if the permits arrive on time and the weather stays dry enough for the concrete crews to finish the foundations before the autumn storms.',
@@ -48,6 +48,18 @@ const EDITS_V2 = EDITS.map((p, i) => (i === 1 ? p.replace('14 million', '16 mill
 const XSS = '&lt;img src=x onerror=window.__xss=1&gt;';
 const XSS_V1 = [`The council printed the sign text ${XSS} on the wall of the hall during the long meeting about the harbour, and the clerk read it out twice because several residents in the back could not hear what was said.`, ...EDITS];
 const XSS_V2 = XSS_V1.map((p, i) => (i === 0 ? p.replace('twice', 'three times') : p));
+
+// Paragraphs the page hides with its stylesheet, one way each, and a visible one inside a `display: contents` wrapper.
+const sentence = word => `The ${word} paragraph says that the harbour board met on Tuesday to discuss the budget for the coming year, and members heard a long report from the finance office about rising costs.`;
+const hiddenPage = ghost => `<!doctype html><html><head><meta charset="utf-8"><title>Hidden text fixture</title>
+<style>.gone { display: none } .ghost { visibility: hidden } .faded { opacity: 0 } .wrap { display: contents }</style></head><body>
+<nav>Site menu</nav><article><h1>Hidden text fixture</h1>
+<p>${sentence('VISIBLEONE')}</p>
+<p class="gone">${sentence('DISPLAYNONE')}</p>
+<p class="ghost">${sentence(ghost)}</p>
+<p class="faded">${sentence('OPACITYZERO')}</p>
+<div class="wrap"><p>${sentence('CONTENTSKEPT')}</p></div>
+<p>${sentence('VISIBLETWO')}</p></article></body></html>`;
 
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
@@ -98,6 +110,9 @@ const routes = {
   // Tests replace the page text between saves.
   '/edits': ['text/html', editsPage(EDITS)],
   '/xss': ['text/html', editsPage(XSS_V1)],
+  '/headline': ['text/html', editsPage(EDITS, 'Harbour board approves the new pier budget')],
+  '/hidden': ['text/html', hiddenPage('VISIBILITYHIDDEN')],
+  '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
 let tsaReply = () => null;
@@ -782,4 +797,70 @@ test('the text store keeps at most 500 addresses, dropping the ones saved longes
   expect(result.oldest).toBeUndefined();
   expect(result.newest).toBe(true);
   await popup.close();
+});
+
+test('a change to only the headline is changed and shown on the diff page', async () => {
+  const first = await archive(`${base}/headline`);
+  expect(first.textChange.status).toBe('first');
+  routes['/headline'][1] = editsPage(EDITS, 'Harbour board approves the new pier budget after review');
+  const response = await archive(`${base}/headline`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 2, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['after review']);
+  expect(await page.locator('#rows del').count()).toBe(0);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  await page.close();
+});
+
+test('text the page hides with its stylesheet is not shown in Reader Mode and not compared', async () => {
+  const hiddenWords = ['DISPLAYNONE', 'VISIBILITYHIDDEN', 'OPACITYZERO'];
+  const shown = ['VISIBLEONE', 'CONTENTSKEPT', 'VISIBLETWO'];
+
+  const page = await context.newPage();
+  await page.goto(`${base}/hidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/hidden`);
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  for (const w of shown) expect(text).toContain(w);
+  for (const w of hiddenWords) expect(text).not.toContain(w);
+  await page.close();
+  await popup.close();
+
+  const first = await archive(`${base}/hidden`);
+  expect(first.textChange.status).toBe('first');
+  const stored = await (async () => {
+    const p = await openExtensionPage();
+    const row = await p.evaluate(async key => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(key), first.textChange.key);
+    await p.close();
+    return row.current.paragraphs.join('\n');
+  })();
+  for (const w of shown) expect(stored).toContain(w);
+  for (const w of hiddenWords) expect(stored).not.toContain(w);
+
+  routes['/hidden'][1] = hiddenPage('VISIBILITYEDITED'); // only a hidden paragraph changes
+  expect((await archive(`${base}/hidden`)).textChange.status).toBe('unchanged');
+});
+
+test('when the timestamp step fails after the comparison the popup still shows the comparison line', async () => {
+  const first = await archive(`${base}/tsfail`);
+  expect(first.textChange.status).toBe('first');
+  await setTimestampOption(true);
+  try {
+    tsaHits.length = 0;
+    tsaReply = () => null; // every authority fails
+    const { response, line, popup } = await saveViaPopup(`${base}/tsfail`);
+    expect(response.success).toBe(false);
+    expect(response.error).toMatch(/^Snapshot saved, but it could not be timestamped: /);
+    expect(response.textChange).toMatchObject({ status: 'unchanged' });
+    expect(tsaHits.length).toBeGreaterThan(0);
+    expect(line).toMatch(/^No change in the extracted article text since /);
+    expect(await popup.innerText('#status')).toMatch(/could not be timestamped/);
+    await popup.close();
+  } finally {
+    await setTimestampOption(false);
+  }
 });
