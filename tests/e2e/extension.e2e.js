@@ -55,6 +55,7 @@ const routes = {
   '/lazy-bg.png': ['image/png', PNG],
   // The title holds a ZWJ emoji sequence and `~`, which chrome.downloads rejects in file names.
   '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
+  '/long-title': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${'\u65b0\u95fb'.repeat(60)}</title></head><body><p>Long title</p></body></html>`],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
   '/big.bmp': ['image/bmp', BIG],
   // Changes its address and title once it is scrolled, as infinite-scroll news pages do.
@@ -221,6 +222,16 @@ test('writes a record with address, time and SHA-256 next to the snapshot', asyn
   expect(titles[0]).toBe(record.file.replace(/\.mhtml$/, '').replace(/^\d{4}-\d{2}-\d{2} \d{4} /, ''));
   expect(titles.filter(t => t.endsWith('.json'))).toEqual([]);
   await popup.close();
+});
+
+test('a 120-character Chinese title still saves the snapshot and its record', async () => {
+  const response = await archive(`${base}/long-title`);
+  expect(response.success).toBe(true);
+  const name = path.basename(response.filename);
+  expect(fs.existsSync(response.filename)).toBe(true);
+  expect(Buffer.byteLength(`${name}.json`)).toBeLessThanOrEqual(255);
+  const record = JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8'));
+  expect(record.file).toBe(name);
 });
 
 test('the record names the address and title the page had when it was captured', async () => {
