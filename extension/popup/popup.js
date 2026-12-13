@@ -27,7 +27,7 @@ readerBtn.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) throw new Error('No active tab found');
     // reader.js starts itself when injected
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'reader.js'] });
     showStatus('Reader mode activated.', 'success');
   } catch (err) {
     showStatus(`Error: ${err.message}`, 'error');

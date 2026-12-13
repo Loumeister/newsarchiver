@@ -64,6 +64,21 @@ const routes = {
 <nav>Site navigation</nav><h1>Reader headline</h1>
 <article><p>Reader article text.</p><p id="handler" onclick="window.ran = 1">Second paragraph.</p><script>window.ran = 0;</script></article>
 <footer>Site footer</footer></body></html>`],
+  // No <p>, <article> or <main>: neither isProbablyReaderable nor the heuristic finds the article.
+  '/reader-divs': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Div fixture</title></head><body>
+<nav>Site menu</nav>
+<div><h1>Bridge reopens</h1>
+<div>${'The bridge reopened on Monday after six months of repairs to its deck and railings. '.repeat(4)}</div>
+<div>${'Traffic was light in the morning, and the city said buses return to the route next week. '.repeat(4)}</div>
+</div></body></html>`],
+  '/reader-noisy': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>Noisy fixture</title></head><body>
+<nav><ul><li><a href="/a">Home</a></li><li><a href="/b">Sport</a></li></ul>Navigation block</nav>
+<div id="content"><h1>Harbour plan approved</h1>
+<p id="noisy-handler" onclick="window.ran = 1">The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p><p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p>
+<div class="ad-break">Advertisement</div><script>window.ran = 0;</script>
+<p>The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing. The council voted on Tuesday to approve the new harbour plan after a long debate about costs and timing.</p></div>
+<aside class="related"><h3>Related articles</h3><ul><li><a href="/x">Other story one</a></li><li><a href="/y">Other story two</a></li></ul></aside>
+</body></html>`],
 };
 
 let tsaReply = () => null;
@@ -361,6 +376,15 @@ test('exports legacy snapshots losslessly', async () => {
   await popup.close();
 });
 
+// The same call the popup's Reader Mode button makes: its file list, read from popup.js.
+async function injectReader(popup, url) {
+  const files = JSON.parse(/files: (\[[^\]]*'reader\.js'\])/.exec(fs.readFileSync(path.join(EXTENSION, 'popup/popup.js'), 'utf8'))[1].replace(/'/g, '"'));
+  await popup.evaluate(async ([u, files]) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files });
+  }, [url, files]);
+}
+
 test('Reader Mode shows the article and changes no cookies or localStorage', async () => {
   const page = await context.newPage();
   await page.goto(`${base}/reader`, { waitUntil: 'load' });
@@ -371,12 +395,8 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   });
   const before = await state();
 
-  // The same call the popup's Reader Mode button makes.
   const popup = await openExtensionPage();
-  await popup.evaluate(async (u) => {
-    const [tab] = await chrome.tabs.query({ url: u });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
-  }, `${base}/reader`);
+  await injectReader(popup, `${base}/reader`);
   await popup.close();
 
   await page.waitForSelector('#reader-root');
@@ -384,10 +404,55 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   expect(text).toContain('Reader headline');
   expect(text).toContain('Reader article text.');
   expect(text).not.toContain('Site navigation');
+  expect(text).toContain('No article was detected'); // Readability finds no article here, so the fallback says so
   expect(await page.isVisible('nav')).toBe(false); // the page behind the reader is hidden
   // The copy carries none of the page's scripts or inline handlers.
   expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
   expect(await state()).toEqual(before);
+  await page.close();
+});
+
+test('Reader Mode uses Readability to drop navigation, related articles and ads', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader-noisy`, { waitUntil: 'load' });
+  await page.evaluate(() => { document.cookie = 'seen=1; path=/'; localStorage.setItem('k', 'v'); });
+  const state = async () => ({
+    cookies: await context.cookies(base),
+    storage: await page.evaluate(() => JSON.stringify(localStorage)),
+  });
+  const before = await state();
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/reader-noisy`);
+  await popup.close();
+
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('The council voted on Tuesday');
+  for (const noise of ['Navigation block', 'Related articles', 'Other story one', 'Advertisement']) expect(text).not.toContain(noise);
+  expect(text).not.toContain('No article was detected');
+  expect(await page.evaluate(() => document.querySelectorAll('#reader-root script, #reader-root [onclick]').length)).toBe(0);
+  expect(await state()).toEqual(before);
+  expect(await page.isVisible('nav')).toBe(false);
+
+  await page.click('#reader-exit'); // Exit restores the page
+  await page.waitForSelector('#reader-root', { state: 'detached' });
+  expect(await page.isVisible('nav')).toBe(true);
+  expect(await page.innerText('nav')).toContain('Navigation block');
+  await page.close();
+});
+
+test("Reader Mode shows Readability's guess, marked as a guess, when neither check finds an article", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader-divs`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/reader-divs`);
+  await popup.close();
+
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('The bridge reopened on Monday');
+  expect(text).toContain('No article was detected');
+  expect(text).not.toContain('Could not extract');
   await page.close();
 });
 

@@ -46,7 +46,7 @@ A timestamp proves that the file existed, byte for byte, at that time. It does n
 
 ### Reader Mode
 
-Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
+Click **Reader Mode** in the popup to show the article text of the current page in a clean reading layout, with font size and theme controls. It finds the article with Mozilla Readability (the library behind Firefox's Reader View); when no article is detected, it shows a best guess with a note saying so. It shows a copy of the article, without scripts, over the page; **Exit** restores it. It changes no cookies or stored data.
 
 ### Opening a snapshot
 
