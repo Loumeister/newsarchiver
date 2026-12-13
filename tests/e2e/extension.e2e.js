@@ -129,6 +129,34 @@ const routes = {
     `<article class="locked"><h1>Locked fixture</h1><p>Teaser text only.</p><p class="rest">${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')}</p></article>`)],
   // og:title and <title> stay the same; only the visible h1 is edited between saves.
   '/h1only': ['text/html', h1Page('Harbour board approves the new pier budget after review')],
+  // The header of Reader Mode's best guess: a logo h1, a byline and a date in a menu, all hidden, before the visible ones,
+  // which each hold a hidden part of their own.
+  '/reader-hidden': ['text/html', page18('<title>Reader hidden fixture</title><style>.gone { display: none }</style>',
+    `<h1 class="gone">Hidden logo</h1><h1>Visible headline<span class="gone"> HIDDENPART</span></h1><div class="gone"><span class="byline">Hidden byline</span><time>Hidden date</time></div>
+<span class="byline">Visible byline<span class="gone"> HIDDENPART</span></span><time>Visible date<span class="gone"> HIDDENPART</span></time><article><p>Reader article text.</p></article>`)],
+  // The same headline as the title once with the h1 shown in capitals by CSS, once in other letter case.
+  '/caps': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>h1 { text-transform: uppercase }</style>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // A line break inside the h1 is a space; the h1 is the title once split over two lines.
+  '/br': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
+    `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // Block spans with no space before or after them: the h1 is still the title.
+  '/blockspans': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
+    `<article><h1><span style="display:block">Harbour board</span>approves<span style="display:block">the new pier budget</span></h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // The h1 first equals the title, then only the h1 is edited.
+  '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
+  '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // As /case with a line break in the h1, which Readability then keeps in the article with its lines run together.
+  '/brcase': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
+    `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // The JSON-LD byline sits in a hidden wrapper, before a second one for a related item (Readability takes the first).
+  '/ldhidden': ['text/html', page18('<title>Hidden JSON-LD fixture</title>', `<article><h1>Hidden JSON-LD fixture</h1>${paras('LDONE', 'LDTWO', 'LDTHREE')}
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Hidden JSON-LD fixture","author":{"@type":"Person","name":"Jane HIDDENLDBYLINE"}}</script></div>
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Related item","author":{"@type":"Person","name":"Jane RELATEDBYLINE"}}</script></div></article>`)],
+  // A teaser whose full text is only in JSON-LD inside a hidden wrapper: script source does not make it an article.
+  '/ldteaser': ['text/html', page18('<title>Teaser fixture</title>', `<article><h1>Teaser fixture</h1><p>Teaser text only.</p>
+<div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Teaser fixture","articleBody":"${[1, 2, 3, 4].map(() => sentence('LDTEASER')).join(' ')}"}</script></div></article>`)],
   '/tsfail': ['text/html', editsPage(EDITS)],
 };
 
@@ -943,5 +971,133 @@ test('an edit to only the visible h1 is changed when the metadata title stays th
   expect(await page.locator('#rows ins').allTextContents()).toEqual(['a long']);
   expect(await page.locator('#rows .para').count()).toBe(1);
   expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
+});
+
+test('a line break inside the h1 is read as a space, so the h1 still equals the title', async () => {
+  const first = await archive(`${base}/br`);
+  const { current } = await storedRow(first.textChange.key);
+  expect(current.headline).toBe('Harbour board approves the new pier budget');
+  expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);
+});
+
+test('block elements inside the h1 are read with a space between them, so the h1 still equals the title', async () => {
+  const first = await archive(`${base}/blockspans`);
+  const { current } = await storedRow(first.textChange.key);
+  expect(current.headline).toBe('Harbour board approves the new pier budget');
+  expect(current.paragraphs.filter(p => p === current.headline).length).toBe(1);
+  expect(current.paragraphs.length).toBe(EDITS.length + 1); // no run-together copy of the h1 from Readability's article
+});
+
+test('an edit to only the h1, after it first equalled the title, is a word diff of the headline', async () => {
+  const first = await archive(`${base}/h1match`);
+  expect(first.textChange.status).toBe('first');
+  routes['/h1match'][1] = h1Page('Harbour board approves the new pier budget after a long review');
+  const response = await archive(`${base}/h1match`);
+  expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 4, removed: 0 });
+
+  const page = await context.newPage();
+  await page.goto(diffUrl(response.textChange.key));
+  await page.waitForSelector('#rows .para.changed');
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['after a long review']);
+  expect(await page.locator('#rows del').count()).toBe(0);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
+  await page.close();
+});
+
+/** The stored text row of an address (from the extension's own storage). */
+async function storedRow(key) {
+  const p = await openExtensionPage();
+  const row = await p.evaluate(async k => (await import(chrome.runtime.getURL('lib/storage.js'))).getText(k), key);
+  await p.close();
+  return row;
+}
+
+test("Reader Mode's header takes the headline, byline and date the page shows, not a hidden logo h1 or a date in a menu", async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader-hidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/reader-hidden`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-headline')).toBe('Visible headline');
+  expect(await page.innerText('.reader-byline')).toBe('Visible byline');
+  expect(await page.innerText('.reader-date')).toBe('Visible date');
+  await page.close();
+});
+
+test('a title and an h1 that differ only in letter case or by text-transform are one stored headline', async () => {
+  for (const route of ['caps', 'case', 'brcase']) {
+    const first = await archive(`${base}/${route}`);
+    expect(first.textChange.status).toBe('first');
+    const { current } = await storedRow(first.textChange.key);
+    expect(current.paragraphs.length).toBe(EDITS.length + 1);
+    expect(current.paragraphs[0]).toBe(route === 'caps' ? 'Harbour board approves the new pier budget' : 'Harbour Board Approves The New Pier Budget');
+    expect(current.headline).toBe('Harbour board approves the new pier budget'); // raw text, as written in the page
+  }
+});
+
+test('a JSON-LD script inside a hidden element is kept, so Readability reads its byline', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/ldhidden`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await injectReader(popup, `${base}/ldhidden`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  expect(await page.innerText('.reader-byline')).toBe('Jane HIDDENLDBYLINE');
+  await page.close();
+});
+
+test('script source in a hidden wrapper does not make a teaser count as an article', async () => {
+  const response = await archive(`${base}/ldteaser`);
+  expect(response.success).toBe(true);
+  expect(response.textChange).toEqual({ status: 'not-tracked' });
+});
+
+test('a Readability failure or missing libraries during a save is unavailable with the reason, not not-tracked', async () => {
+  // Injected after the libraries, in the same isolated world as the extension's scripts.
+  const breakAfterInjection = mode => worker.evaluate(m => {
+    globalThis.realExecuteScript ??= chrome.scripting.executeScript;
+    chrome.scripting.executeScript = async injection => {
+      const result = await globalThis.realExecuteScript.call(chrome.scripting, injection);
+      if (injection.files) {
+        await globalThis.realExecuteScript.call(chrome.scripting, { target: injection.target, args: [m], func: mode => {
+          if (mode === 'throw') Readability = function () { throw new Error('parser broke'); }; else isProbablyReaderable = undefined;
+        } });
+      }
+      return result;
+    };
+  }, mode);
+  try {
+    for (const [mode, reason] of [['throw', 'parser broke'], ['missing', 'Readability is not loaded']]) {
+      await breakAfterInjection(mode);
+      const { response, line, popup } = await saveViaPopup(`${base}/edits`);
+      await popup.close();
+      expect(response.success).toBe(true);
+      expect(response.textChange).toEqual({ status: 'unavailable', reason });
+      expect(line).toBe(`Comparison skipped: ${reason}.`);
+    }
+  } finally {
+    await worker.evaluate(() => { chrome.scripting.executeScript = globalThis.realExecuteScript; });
+  }
+});
+
+test('Reader Mode still shows the page article when Readability throws', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader`, { waitUntil: 'load' });
+  const popup = await openExtensionPage();
+  await popup.evaluate(async u => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    const target = { tabId: tab.id };
+    await chrome.scripting.executeScript({ target, files: ['vendor/readability/Readability-readerable.js', 'vendor/readability/Readability.js', 'article.js'] });
+    await chrome.scripting.executeScript({ target, func: () => { Readability = function () { throw new Error('parser broke'); }; } });
+    await chrome.scripting.executeScript({ target, files: ['reader.js'] });
+  }, `${base}/reader`);
+  await popup.close();
+  await page.waitForSelector('#reader-root');
+  const text = await page.innerText('#reader-root');
+  expect(text).toContain('Reader article text.');
+  expect(text).toContain('No article was detected');
   await page.close();
 });

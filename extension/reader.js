@@ -40,7 +40,14 @@
   }
 
   /** Readability's article from article.js (injected before this file), or null. */
-  const readability = opts => (typeof readabilityArticle === 'function' ? readabilityArticle(document, opts) : null);
+  const readability = opts => {
+    try {
+      return typeof readabilityArticle === 'function' ? readabilityArticle(document, opts) : null;
+    } catch (e) {
+      console.warn('newsarchive: Readability failed.', e); // the page's own article element or the plain notice takes over
+      return null;
+    }
+  };
 
   /** Inject reader.css and render a clean reading layout over the page. */
   function activateReaderMode() {
@@ -54,23 +61,22 @@
     // Last resort when neither finds anything: Readability's own guess, shown as a guess.
     const art = detected || (articleEl ? null : readability({ gated: false }));
     const guessed = !detected && (art || articleEl);
-    const headline = document.querySelector('h1') ||
-                     document.querySelector('[class*="headline"]') ||
-                     document.querySelector('[class*="title"]');
-    const byline = document.querySelector('[class*="byline"]') ||
-                   document.querySelector('[class*="author"]') ||
-                   document.querySelector('[rel="author"]');
-    const dateEl = document.querySelector('time') ||
-                   document.querySelector('[class*="date"]') ||
-                   document.querySelector('[class*="timestamp"]');
+    // The first match the page shows (article.js), so a hidden logo h1 or a date in a closed menu is skipped.
+    const first = s => (typeof firstShown === 'function' ? firstShown(document, s) : document.querySelector(s));
+    const shown = (...selectors) => selectors.reduce((found, s) => found || first(s), null);
+    const headline = shown('h1', '[class*="headline"]', '[class*="title"]');
+    const byline = shown('[class*="byline"]', '[class*="author"]', '[rel="author"]');
+    const dateEl = shown('time', '[class*="date"]', '[class*="timestamp"]');
 
     const root = document.createElement('div');
     root.id = 'reader-root';
 
     const header = document.createElement('div');
     header.className = 'reader-header';
-    const headlineText = art ? art.title : headline && headline.textContent.trim();
-    const bylineText = art ? art.byline : byline && byline.textContent.trim();
+    // Without the hidden parts of a shown element (article.js).
+    const text = el => el && (typeof shownText === 'function' ? shownText(el) : el.textContent.trim());
+    const headlineText = art ? art.title : text(headline);
+    const bylineText = art ? art.byline : text(byline);
     if (headlineText) {
       const h = document.createElement('h1');
       h.className = 'reader-headline';
@@ -92,7 +98,7 @@
     if (dateEl) {
       const d = document.createElement('div');
       d.className = 'reader-date';
-      d.textContent = dateEl.textContent.trim();
+      d.textContent = text(dateEl);
       header.appendChild(d);
     }
     const sourceLink = document.createElement('a');

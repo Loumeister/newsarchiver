@@ -120,3 +120,29 @@ export function diffParagraphs(oldParagraphs, newParagraphs) {
   const ratio = length(newParagraphs) / length(oldParagraphs);
   return { rows, ...sum, differentView: ratio < 0.5 || ratio > 2 };
 }
+
+/**
+ * When two headline lines (title, h1, or a copy of them in the body) are the same: letter case and spacing do not count,
+ * since Readability's styleless copy of an h1 can run its lines together.
+ */
+export function headlineKey(s) {
+  return (s || '').toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * diffParagraphs of two stored texts (`{ title, headline, paragraphs }`). A save whose h1 equalled its title has one
+ * line for both. Against a save whose h1 now differs, that line is used twice (placed where the other save has its h1),
+ * so the edited h1 is paired with it and shown as a word diff, not as an added line.
+ */
+export function diffTexts(a, b) {
+  const norm = s => normalizeParagraphs([s || ''])[0];
+  const widen = (x, y) => {
+    const at = y.paragraphs.indexOf(norm(y.headline)); // where y has its h1 (-1: none, or not as the page wrote it)
+    if (at < 1 || !headlineKey(x.title)) return x.paragraphs;
+    if (headlineKey(x.headline) !== headlineKey(x.title) || headlineKey(y.headline) === headlineKey(y.title)) return x.paragraphs; // x's h1 was its title, y's is not
+    if (headlineKey(x.paragraphs[0]) !== headlineKey(x.title)) return x.paragraphs; // x's first line is that title
+    if (x.paragraphs.indexOf(norm(x.headline)) > 0) return x.paragraphs; // and x does not already hold its h1 as a line of its own
+    return [...x.paragraphs.slice(0, at), norm(x.headline), ...x.paragraphs.slice(at)]; // the h1 as written, which may differ from the title in case
+  };
+  return diffParagraphs(widen(a, b), widen(b, a));
+}
