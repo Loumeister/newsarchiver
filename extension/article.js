@@ -31,6 +31,21 @@ function firstShown(root, selector) {
 }
 
 /**
+ * The text of a shown element as the page writes it (innerText would apply text-transform), minus what the page hides,
+ * with a space around each <br> and block child so words on two lines do not run together.
+ */
+function shownText(el) {
+  const copy = el.cloneNode(true);
+  const mirror = copy.querySelectorAll('*');
+  el.querySelectorAll('*').forEach((child, i) => {
+    if (child.localName === 'br' || !/^(inline|contents|none)/.test(getComputedStyle(child).display)) { mirror[i].before(' '); mirror[i].after(' '); }
+  });
+  dropHidden(el, copy);
+  copy.querySelectorAll('script').forEach(s => s.remove());
+  return copy.textContent.replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Run Mozilla Readability on a clone of `doc`; null when, if gated, the page is not probably an article.
  * Throws when the libraries are missing or Readability fails, so a caller can tell that from "no article".
  */
@@ -64,17 +79,6 @@ function articleText(doc) {
     .filter(el => !el.querySelector(blocks))
     .map(el => { el.querySelectorAll('br').forEach(br => br.replaceWith(' ')); return el.textContent; }); // a line break is a space
   const h1 = firstShown(doc.body, 'h1');
-  let headline = '';
-  if (h1) {
-    // Raw text (innerText would apply text-transform), with a space after each <br> and block child, minus what the page hides.
-    const copy = h1.cloneNode(true);
-    const mirror = copy.querySelectorAll('*');
-    h1.querySelectorAll('*').forEach((el, i) => {
-      if (el.localName === 'br' || !/^(inline|contents|none)/.test(getComputedStyle(el).display)) mirror[i].after(' ');
-    });
-    dropHidden(h1, copy);
-    copy.querySelectorAll('script').forEach(s => s.remove());
-    headline = copy.textContent.replace(/\s+/g, ' ').trim();
-  }
+  const headline = h1 ? shownText(h1) : '';
   return paragraphs.some(p => p.trim()) ? { title: art.title, headline, byline: art.byline || null, paragraphs } : null;
 }

@@ -129,19 +129,20 @@ const routes = {
     `<article class="locked"><h1>Locked fixture</h1><p>Teaser text only.</p><p class="rest">${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')} ${sentence('LOCKEDREST')}</p></article>`)],
   // og:title and <title> stay the same; only the visible h1 is edited between saves.
   '/h1only': ['text/html', h1Page('Harbour board approves the new pier budget after review')],
-  // The header of Reader Mode's best guess: a logo h1, a byline and a date in a menu, all hidden, before the visible ones.
+  // The header of Reader Mode's best guess: a logo h1, a byline and a date in a menu, all hidden, before the visible ones,
+  // which each hold a hidden part of their own.
   '/reader-hidden': ['text/html', page18('<title>Reader hidden fixture</title><style>.gone { display: none }</style>',
-    `<h1 class="gone">Hidden logo</h1><h1>Visible headline</h1><div class="gone"><span class="byline">Hidden byline</span><time>Hidden date</time></div>
-<span class="byline">Visible byline</span><time>Visible date</time><article><p>Reader article text.</p></article>`)],
+    `<h1 class="gone">Hidden logo</h1><h1>Visible headline<span class="gone"> HIDDENPART</span></h1><div class="gone"><span class="byline">Hidden byline</span><time>Hidden date</time></div>
+<span class="byline">Visible byline<span class="gone"> HIDDENPART</span></span><time>Visible date<span class="gone"> HIDDENPART</span></time><article><p>Reader article text.</p></article>`)],
   // The same headline as the title once with the h1 shown in capitals by CSS, once in other letter case.
   '/caps': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>h1 { text-transform: uppercase }</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // A line break inside the h1 is a space; the h1 is the title once split over two lines.
   '/br': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
     `<article><h1>Harbour board approves<br>the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
-  // Two block spans with no space between them: the h1 is still the title.
+  // Block spans with no space before or after them: the h1 is still the title.
   '/blockspans': ['text/html', page18('<title>Harbour board approves the new pier budget</title>',
-    `<article><h1><span style="display:block">Harbour board approves</span><span style="display:block">the new pier budget</span></h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+    `<article><h1><span style="display:block">Harbour board</span>approves<span style="display:block">the new pier budget</span></h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // The h1 first equals the title, then only the h1 is edited.
   '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
   '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',

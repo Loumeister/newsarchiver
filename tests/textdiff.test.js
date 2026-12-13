@@ -152,6 +152,9 @@ describe('diffTexts', () => {
     const retitled = diffTexts(before, { title: `${title} Plan`, headline: T, paragraphs: [`${title} Plan`, T, A, B] });
     expect(retitled.rows.map(r => r.kind)).toEqual(['changed', 'same', 'same', 'same']);
     expect(retitled).toMatchObject({ paragraphs: 1, added: 1, removed: 0 });
+    // A text stored with that h1 as a line of its own (by an earlier version) is not given it twice.
+    const stored = { title, headline: T, paragraphs: [title, T, A, B] };
+    expect(diffTexts(stored, { title, headline: T2, paragraphs: [title, T2, A, B] })).toMatchObject({ paragraphs: 1, added: 4, removed: 0 });
   });
 
   test('the h1 further down the text is paired where it stands', () => {

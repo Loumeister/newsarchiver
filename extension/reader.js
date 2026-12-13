@@ -73,8 +73,10 @@
 
     const header = document.createElement('div');
     header.className = 'reader-header';
-    const headlineText = art ? art.title : headline && headline.textContent.trim();
-    const bylineText = art ? art.byline : byline && byline.textContent.trim();
+    // Without the hidden parts of a shown element (article.js).
+    const text = el => el && (typeof shownText === 'function' ? shownText(el) : el.textContent.trim());
+    const headlineText = art ? art.title : text(headline);
+    const bylineText = art ? art.byline : text(byline);
     if (headlineText) {
       const h = document.createElement('h1');
       h.className = 'reader-headline';
@@ -96,7 +98,7 @@
     if (dateEl) {
       const d = document.createElement('div');
       d.className = 'reader-date';
-      d.textContent = dateEl.textContent.trim();
+      d.textContent = text(dateEl);
       header.appendChild(d);
     }
     const sourceLink = document.createElement('a');
