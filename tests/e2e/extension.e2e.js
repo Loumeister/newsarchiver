@@ -404,8 +404,9 @@ test('the extension has no archive.* access and no bypass action, and saving con
 
 // ── Timestamps ────────────────────────────────────────────────────────────
 
-// A TimeStampResp as far as the extension checks it: status 0 (granted) and the request's message imprint.
-const grant = body => Buffer.concat([Buffer.from('3038' + '3003020100', 'hex'), body.subarray(5, 56)]);
+// A TimeStampResp as far as the extension checks it: status 0 (granted), then a token SEQUENCE holding the
+// request's message imprint (bytes 5-55 of the request).
+const grant = body => Buffer.concat([Buffer.from('303a' + '3003020100' + '3033', 'hex'), body.subarray(5, 56)]);
 // What `openssl ts -query -sha256 -cert -no_nonce` writes for `digest`: the fixture with its digest replaced.
 const expectedRequest = digest => {
   const probe = fs.readFileSync(path.join(__dirname, '../fixtures/timestamp/probe.tsq'));
