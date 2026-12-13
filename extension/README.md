@@ -61,7 +61,7 @@ When you save an article you saved before, the popup says in one line whether it
 - Text directly inside a block that also contains blocks (for example a list item with a nested list) is not compared; the nested blocks are.
 - Text that is only clipped (by `overflow` or `clip-path`) or covered by another element, rather than hidden, may be included, so a change in it can show as an edit.
 - A page whose first visible `h1` is not the headline (for example a site logo) has that text compared as a second headline, so a change in it shows as an edit.
-- Texts stored by an earlier version of the extension for a page with a capitalised (`text-transform`), partly hidden or line-broken `h1`, an `h1` that differs from the title only in letter case, or paragraphs with line breaks were stored differently, so the first save with this version reports one change for the unchanged page.
+- Texts stored by an earlier version of the extension for a page with a capitalised (`text-transform`), partly hidden or line-broken `h1`, an `h1` that differs from the title only in letter case, an `h1` that Readability kept lower in the article (it now comes right after the title), or paragraphs with line breaks were stored differently, so the first save with this version reports one change for the unchanged page.
 - Readability's copy of the article carries no styles, so words in separate block elements inside one paragraph are read without a space between them.
 - Live blogs, pages with personalised or rotating text (recommendations, "most read" lists inside the article, ads that are not blocked) report changes that are not edits.
 - An edit made and undone between two saves is not seen; only the two newest saves are compared.
