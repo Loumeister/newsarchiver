@@ -221,13 +221,30 @@ async function captureMhtml(tabId) {
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
+const saving = new Set(); // tabs with a save in progress
+
 async function handleArchive(tabId) {
+  if (saving.has(tabId)) throw new Error('Already saving this tab.');
+  saving.add(tabId);
+  try {
+    return await archiveTab(tabId);
+  } finally {
+    saving.delete(tabId);
+  }
+}
+
+async function archiveTab(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!/^https?:\/\//i.test(tab.url || '')) {
     throw new Error('Only http(s) pages can be saved.');
   }
   // The download would land in the regular profile's history and outlive the Incognito session.
   if (tab.incognito) throw new Error('Saving from an Incognito window is not supported.');
+
+  const [{ result: reading }] = await chrome.scripting.executeScript({
+    target: { tabId }, func: () => !!document.getElementById('reader-root'),
+  });
+  if (reading) throw new Error('Exit Reader Mode before saving.');
 
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);

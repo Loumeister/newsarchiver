@@ -324,6 +324,43 @@ test('Reader Mode shows the article and changes no cookies or localStorage', asy
   await page.close();
 });
 
+/** Send the same archive message as the popup for an already open page. */
+async function archiveOpen(url) {
+  const popup = await openExtensionPage();
+  const send = () => popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
+  }, url);
+  return { popup, send };
+}
+
+const files = () => fs.readdirSync(downloadsDir, { recursive: true }).filter(f => f.endsWith('.mhtml'));
+
+test('saving is refused in Reader Mode and while the same tab is already being saved', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader`, { waitUntil: 'load' });
+  const { popup, send } = await archiveOpen(`${base}/reader`);
+  const before = files().length;
+
+  await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+  }, `${base}/reader`);
+  await page.waitForSelector('#reader-root');
+  expect(await send()).toMatchObject({ success: false, error: 'Exit Reader Mode before saving.' });
+  expect(files().length).toBe(before);
+
+  // Leave Reader Mode; the failed save must have freed the tab.
+  await page.click('#reader-exit');
+  await page.waitForSelector('#reader-root', { state: 'detached' });
+  const results = await Promise.all([send(), send()]);
+  expect(results.filter(r => r.success).length).toBe(1);
+  expect(results.filter(r => !r.success)).toEqual([expect.objectContaining({ error: 'Already saving this tab.' })]);
+  expect(files().length).toBe(before + 1);
+  await popup.close();
+  await page.close();
+});
+
 test('the extension has no archive.* access and no bypass action, and saving contacts only the page origin', async () => {
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.host_permissions).toEqual(['<all_urls>']);
