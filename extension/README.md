@@ -68,7 +68,21 @@ When you save an article you saved before, the popup says in one line whether it
 - A page that fails the article check is not tracked at all, and a different view (paywall, cookie wall, another language or region) can look like an edit or hide one.
 - If the page changes while it is saved, the text is read right after the capture and may differ from the snapshot by a moment.
 
-**Evidence.** The `.mhtml` file and its `.tsr` timestamp are the evidence of what your browser showed. The comparison is a pointer to where to look, not proof of anything, and neither the stored texts nor the diff page are timestamped. After you reinstall the extension, or clear its data, the comparison starts again with "No earlier text of this article is stored to compare with."
+**Evidence.** The `.mhtml` file and its `.tsr` timestamp are the evidence of what your browser showed. The comparison is a pointer to where to look, not proof of anything, and neither the stored texts nor the diff page are timestamped. After you reinstall the extension, or clear its data, the comparison starts again with "No earlier text of this article is stored to compare with." To compare two snapshot files instead, see [Comparing two snapshot files](#comparing-two-snapshot-files).
+
+### Comparing two snapshot files
+
+Open the popup and choose **Compare two snapshot files**. Choose the `.mhtml` of an earlier and of a later snapshot. Each can come with its `.mhtml.json` record and its `.mhtml.tsr` timestamp. The page shows what changed in the article text, as **Show changes** does.
+
+- **What is read.** Only the files you choose, in the page itself: nothing is uploaded and no address is requested. The saved page is laid out with the stylesheets in the file, in a frame that can run no script and load nothing, at a fixed width of 1280 px, and its article text is read with the same code and the same visibility rules as at save time (text the page hides is left out). If a stylesheet the page links or imports is not in the file, the page reads no text from that file and names the stylesheet. Files over 64 MB, files that are not MHTML written by Chrome, and files cut short are refused with a message naming the cause.
+- **No dependence on the extension's storage.** The result is recomputed from the files each time. It works after a reinstall or after the stored texts are cleared, and the page reads and writes nothing in the extension's storage.
+- **Each side shows** the file name and its SHA-256, whether the file matches its record (a changed file is still compared), and whether a `.tsr` contains the file's hash. That check does not verify the signature or the certificates (see the command below). It warns when the two files come from different addresses (not counting `#fragment` and tracking parameters) or when the Later record is older than the Earlier one.
+- **Where the result can differ from the popup's** (the one at save time): the title and byline of a page that gives them as JSON-LD (a saved file holds no scripts, so they come from the page's markup); the width, a fixed 1280 px here instead of that of the tab; and the source, the file here and the live tab there.
+- **Stronger evidence.** A comparison says most when both snapshots were timestamped, which is an option you turn on before saving (see Timestamping new snapshots). The comparison itself is not evidence: the `.mhtml` and `.tsr` files are. To verify a timestamp:
+
+```
+openssl ts -verify -data 'SNAPSHOT.mhtml' -in 'SNAPSHOT.mhtml.tsr' -CAfile root.pem
+```
 
 ### Opening a snapshot
 
