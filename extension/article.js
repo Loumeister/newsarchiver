@@ -4,6 +4,19 @@
  */
 
 /**
+ * Remove from `clone` (a clone of `doc`) every element the live page does not show, so Readability never sees text
+ * the page hides by its stylesheet. An element with `display: contents` has no box of its own but its children do.
+ * Text that is only clipped (overflow, clip-path) or covered by another element is not detected.
+ */
+function dropHidden(doc, clone) {
+  const live = doc.body.querySelectorAll('*'), copy = clone.body.querySelectorAll('*');
+  if (live.length !== copy.length) { console.warn('newsarchive: hidden text was not filtered, the page copy differs.'); return; }
+  for (let i = live.length - 1; i >= 0; i--) {
+    if (!live[i].checkVisibility({ opacityProperty: true, visibilityProperty: true }) && getComputedStyle(live[i]).display !== 'contents') copy[i].remove();
+  }
+}
+
+/**
  * Run Mozilla Readability on a clone of `doc`; null when the libraries fail or, if gated,
  * the page is not probably an article.
  */
@@ -15,7 +28,9 @@ function readabilityArticle(doc, { gated = true } = {}) {
   }
   try {
     if (gated && !isProbablyReaderable(doc)) return null;
-    const art = new Readability(doc.cloneNode(true)).parse();
+    const clone = doc.cloneNode(true);
+    dropHidden(doc, clone);
+    const art = new Readability(clone).parse();
     return art && art.content ? art : null;
   } catch (e) {
     console.warn('newsarchive: Readability failed.', e);
@@ -26,7 +41,8 @@ function readabilityArticle(doc, { gated = true } = {}) {
 /**
  * The text that is compared between saves: only from the gated result (a guess is never compared).
  * Paragraphs are the leaf blocks of Readability's content, as raw text (lib/textdiff.js normalizes them).
- * Captions, tables and embeds are not blocks of this kind, so they are not compared.
+ * Captions, tables and embeds are not blocks of this kind, so they are not compared; neither is text directly inside
+ * a block that also contains blocks (a list item with a nested list).
  * @returns {{ title: string, byline: string|null, paragraphs: string[] }|null}
  */
 function articleText(doc) {
