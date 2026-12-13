@@ -206,7 +206,7 @@ test('writes a record with address, time and SHA-256 next to the snapshot', asyn
   expect(Object.keys(record).sort()).toEqual(['bytes', 'extensionVersion', 'file', 'savedAt', 'sha256', 'title', 'url']);
   expect(record).toMatchObject({
     url: `${base}/article`,
-    title: 'Fixture Article test',
+    title: TITLE,
     file: path.basename(response.filename),
     bytes: bytes.length,
     sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
