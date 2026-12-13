@@ -27,9 +27,10 @@ function readabilityArticle(doc, { gated = true } = {}) {
     return null;
   }
   try {
-    if (gated && !isProbablyReaderable(doc)) return null;
     const clone = doc.cloneNode(true);
     dropHidden(doc, clone);
+    // Asked of the copy, so text the page hides cannot make a page with little visible text count as an article.
+    if (gated && !isProbablyReaderable(clone)) return null;
     const art = new Readability(clone).parse();
     return art && art.content ? art : null;
   } catch (e) {
