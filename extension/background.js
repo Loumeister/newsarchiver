@@ -215,14 +215,15 @@ async function captureMhtml(tabId) {
   }
 }
 
+// shortcut: in memory, so a save that dies with the service worker frees its tab; persist it if saves ever outlive the worker.
+const saving = new Set(); // tabs with a save in progress
+
 /**
  * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
  * @param {number} tabId
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
-const saving = new Set(); // tabs with a save in progress
-
 async function handleArchive(tabId) {
   if (saving.has(tabId)) throw new Error('Already saving this tab.');
   saving.add(tabId);
