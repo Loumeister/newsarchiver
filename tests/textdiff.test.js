@@ -4,9 +4,9 @@ const path = require('path');
 // The extension's modules are ES modules and Jest here runs CommonJS: load the file with `export` removed.
 function load() {
   const src = fs.readFileSync(path.join(__dirname, '../extension/lib/textdiff.js'), 'utf8');
-  return new Function('crypto', `${src.replace(/^export /gm, '')}; return { urlKey, normalizeParagraphs, textHash, diffParagraphs, diffTexts };`)(globalThis.crypto);
+  return new Function('crypto', `${src.replace(/^export /gm, '')}; return { urlKey, normalizeParagraphs, textHash, diffParagraphs, diffTexts, comparedText };`)(globalThis.crypto);
 }
-const { urlKey, normalizeParagraphs, textHash, diffParagraphs, diffTexts } = load();
+const { urlKey, normalizeParagraphs, textHash, diffParagraphs, diffTexts, comparedText } = load();
 
 const A = 'The harbour board met on Tuesday to discuss the budget.';
 const B = 'The board expects to spend 14 million euros on the new pier.';
@@ -166,5 +166,26 @@ describe('diffTexts', () => {
     const noH1 = { title: T, headline: '', paragraphs: [T, A, B] };
     expect(diffTexts(noH1, two).rows.map(r => r.kind)).toEqual(['same', 'added', 'same', 'same']);
     expect(diffTexts(one, one)).toMatchObject({ paragraphs: 0 });
+  });
+});
+
+describe('comparedText', () => {
+  const art = (title, headline, paragraphs) => ({ title, headline, paragraphs });
+  test('an h1 equal to the title gives one line', () => {
+    expect(comparedText(art('Pier approved', 'Pier approved', ['Pier approved', A]))).toEqual(['Pier approved', A]);
+  });
+  test('an h1 that differs only in case or spacing counts as the title', () => {
+    expect(comparedText(art('Pier approved', 'PIER  APPROVED', [A]))).toEqual(['Pier approved', A]);
+    expect(comparedText(art('Pier approved', 'Pierapproved', ['Pier  Approved', A]))).toEqual(['Pier approved', A]);
+  });
+  test('an h1 that differs in words comes second, and body copies of both are dropped', () => {
+    expect(comparedText(art('Pier approved', 'Board backs new pier', [' board backs  new pier', A, 'PIER APPROVED']))).toEqual(['Pier approved', 'Board backs new pier', A]);
+  });
+  test('a body copy of the headline is dropped when there is no title line', () => {
+    expect(comparedText(art('', 'Board backs new pier', ['Board backs new pier', A]))).toEqual(['Board backs new pier', A]);
+  });
+  test('null when nothing is left', () => {
+    expect(comparedText(null)).toBeNull();
+    expect(comparedText(art('', '', ['  ', '']))).toBeNull();
   });
 });

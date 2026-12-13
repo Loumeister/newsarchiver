@@ -8,7 +8,7 @@ import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
 import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
-import { urlKey, normalizeParagraphs, textHash, diffTexts, headlineKey } from './lib/textdiff.js';
+import { urlKey, comparedText, textHash, diffTexts } from './lib/textdiff.js';
 import { getText, putText } from './lib/storage.js';
 
 // Listen for messages from the popup
@@ -251,11 +251,8 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    // The title and the page's own h1 (when it differs) come first, once each; a copy of them in the body is dropped.
-    const body = article && normalizeParagraphs(article.paragraphs);
-    const heads = article ? normalizeParagraphs([article.title || '', article.headline || '']).filter((h, i, all) => all.findIndex(x => headlineKey(x) === headlineKey(h)) === i) : [];
-    const paragraphs = article && heads.concat(body.filter(p => !heads.some(h => headlineKey(h) === headlineKey(p))));
-    if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
+    const paragraphs = comparedText(article);
+    if (!paragraphs) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;
     const current = { ...saved, title: article.title, headline: article.headline, byline: article.byline, paragraphs, sha256: await textHash(paragraphs) };
