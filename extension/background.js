@@ -216,6 +216,9 @@ async function captureMhtml(tabId) {
   }
 }
 
+// shortcut: in memory, so a save that dies with the service worker frees its tab; persist it if saves ever outlive the worker.
+const saving = new Set(); // tabs with a save in progress
+
 /**
  * Save the tab as MHTML in Downloads/newsarchive. The extension contacts no other host;
  * scrolling lets the page load what it would load if the user scrolled.
@@ -223,6 +226,16 @@ async function captureMhtml(tabId) {
  * @returns {Promise<{ downloadId: number, filename: string }>}
  */
 async function handleArchive(tabId) {
+  if (saving.has(tabId)) throw new Error('Already saving this tab.');
+  saving.add(tabId);
+  try {
+    return await archiveTab(tabId);
+  } finally {
+    saving.delete(tabId);
+  }
+}
+
+async function archiveTab(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!/^https?:\/\//i.test(tab.url || '')) {
     throw new Error('Only http(s) pages can be saved.');
@@ -230,8 +243,17 @@ async function handleArchive(tabId) {
   // The download would land in the regular profile's history and outlive the Incognito session.
   if (tab.incognito) throw new Error('Saving from an Incognito window is not supported.');
 
+  // Checked again after the capture: the popup can turn Reader Mode on while the page is scrolled.
+  const refuseReader = async () => {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId }, func: () => !!document.getElementById('reader-root'),
+    });
+    if (result) throw new Error('Exit Reader Mode before saving.');
+  };
+  await refuseReader();
   await chrome.scripting.executeScript({ target: { tabId }, func: scrollThroughPage });
   const mhtml = await captureMhtml(tabId);
+  await refuseReader();
   // A page can change its address and title while it is scrolled (history.pushState), so describe what was captured.
   const shown = await chrome.tabs.get(tabId);
 

@@ -55,6 +55,7 @@ const routes = {
   '/lazy-bg.png': ['image/png', PNG],
   // The title holds a ZWJ emoji sequence and `~`, which chrome.downloads rejects in file names.
   '/emoji': ['text/html', '<!doctype html><html><head><meta charset="utf-8"><title>Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} ~ news\u00AD</title></head><body><p>Emoji page</p></body></html>'],
+  '/long-title': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${'\u65b0\u95fb'.repeat(60)}</title></head><body><p>Long title</p></body></html>`],
   '/big': ['text/html', '<!doctype html><title>Big page</title><p>Big page text</p><img id="big" src="/big.bmp" width="200">'],
   '/big.bmp': ['image/bmp', BIG],
   // Changes its address and title once it is scrolled, as infinite-scroll news pages do.
@@ -231,6 +232,16 @@ test('writes a record with address, time and SHA-256 next to the snapshot', asyn
   await popup.close();
 });
 
+test('a 120-character Chinese title still saves the snapshot and its record', async () => {
+  const response = await archive(`${base}/long-title`);
+  expect(response.success).toBe(true);
+  const name = path.basename(response.filename);
+  expect(fs.existsSync(response.filename)).toBe(true);
+  expect(Buffer.byteLength(`${name}.json`)).toBeLessThanOrEqual(255);
+  const record = JSON.parse(fs.readFileSync(`${response.filename}.json`, 'utf8'));
+  expect(record.file).toBe(name);
+});
+
 test('the record names the address and title the page had when it was captured', async () => {
   const response = await archive(`${base}/moving`);
   expect(response.success).toBe(true);
@@ -397,6 +408,63 @@ test('Reader Mode uses Readability to drop navigation, related articles and ads'
   await page.waitForSelector('#reader-root', { state: 'detached' });
   expect(await page.isVisible('nav')).toBe(true);
   expect(await page.innerText('nav')).toContain('Navigation block');
+  await page.close();
+});
+
+/** Send the same archive message as the popup for an already open page. */
+async function archiveOpen(url) {
+  const popup = await openExtensionPage();
+  const send = () => popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    return chrome.runtime.sendMessage({ action: 'archive', tabId: tab.id });
+  }, url);
+  return { popup, send };
+}
+
+const files = () => fs.readdirSync(downloadsDir, { recursive: true }).filter(f => f.endsWith('.mhtml'));
+
+test('saving is refused in Reader Mode and while the same tab is already being saved', async () => {
+  const page = await context.newPage();
+  await page.goto(`${base}/reader`, { waitUntil: 'load' });
+  const { popup, send } = await archiveOpen(`${base}/reader`);
+  const before = files().length;
+
+  await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+  }, `${base}/reader`);
+  await page.waitForSelector('#reader-root');
+  expect(await send()).toMatchObject({ success: false, error: 'Exit Reader Mode before saving.' });
+  expect(files().length).toBe(before);
+
+  // Leave Reader Mode; the failed save must have freed the tab.
+  await page.click('#reader-exit');
+  await page.waitForSelector('#reader-root', { state: 'detached' });
+  const results = await Promise.all([send(), send()]);
+  expect(results.filter(r => r.success).length).toBe(1);
+  expect(results.filter(r => !r.success)).toEqual([expect.objectContaining({ error: 'Already saving this tab.' })]);
+  expect(files().length).toBe(before + 1);
+  await popup.close();
+  await page.close();
+});
+
+test('saving is refused when Reader Mode is turned on while the page is being scrolled', async () => {
+  const url = `${base}/article`;
+  const page = await context.newPage();
+  await page.goto(url, { waitUntil: 'load' });
+  const { popup, send } = await archiveOpen(url);
+  const before = files().length;
+
+  const saving = send();
+  // Scrolling starts only after the first Reader Mode check, so only the check after the capture can refuse.
+  await page.waitForFunction(() => window.scrollY > 0);
+  await popup.evaluate(async (u) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['reader.js'] });
+  }, url);
+  expect(await saving).toMatchObject({ success: false, error: 'Exit Reader Mode before saving.' });
+  expect(files().length).toBe(before);
+  await popup.close();
   await page.close();
 });
 
