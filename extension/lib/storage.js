@@ -197,3 +197,25 @@ export async function putText(row) {
     tx.onabort = () => { db.close(); reject(tx.error); };
   });
 }
+
+/** @returns {Promise<number>} how many addresses have stored texts */
+export async function countTexts() {
+  const db = await openTextDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('texts');
+    const req = tx.objectStore('texts').count();
+    tx.oncomplete = () => { db.close(); resolve(req.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+
+/** Delete every stored text; the snapshots and their records are not touched. */
+export async function clearTexts() {
+  const db = await openTextDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('texts', 'readwrite');
+    tx.objectStore('texts').clear();
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}

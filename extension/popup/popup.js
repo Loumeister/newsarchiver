@@ -1,4 +1,4 @@
-import { listSnapshots } from '../lib/storage.js';
+import { listSnapshots, countTexts, clearTexts } from '../lib/storage.js';
 import { EXPORT_KEY } from '../lib/legacy-export.js';
 
 const archiveBtn      = document.getElementById('archive-btn');
@@ -197,6 +197,40 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 chrome.storage.session.get(EXPORT_KEY).then(r => renderExport(r[EXPORT_KEY]));
 
+// ── Stored article texts (see "Detecting silent edits" in the README) ─────
+const textsText = document.getElementById('texts-text');
+const textsClear = document.getElementById('texts-clear');
+const textsConfirm = document.getElementById('texts-confirm');
+const textsResult = document.getElementById('texts-result');
+
+let textCount = 0;
+async function loadTexts() {
+  textCount = await countTexts();
+  textsText.textContent = textCount ? `Article texts are stored for ${textCount} page${textCount === 1 ? '' : 's'}.` : 'No article texts are stored.';
+  askClear(false);
+}
+
+// Clearing needs a second click on "Yes, delete" in the popup itself.
+function askClear(ask) {
+  textsClear.hidden = ask || textCount === 0;
+  textsConfirm.hidden = !ask;
+}
+
+textsClear.addEventListener('click', () => askClear(true));
+document.getElementById('texts-no').addEventListener('click', () => askClear(false));
+document.getElementById('texts-yes').addEventListener('click', async () => {
+  try {
+    await clearTexts();
+    await loadTexts();
+    textsResult.textContent = 'Stored article texts cleared.';
+    textsResult.className = 'status visible success';
+  } catch (err) {
+    askClear(false);
+    textsResult.textContent = `Could not clear stored texts: ${err.message}`;
+    textsResult.className = 'status visible error';
+  }
+});
+
 function esc(str) {
   if (!str) return '';
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -204,3 +238,4 @@ function esc(str) {
 
 loadSnapshots();
 loadLegacy().catch(err => { legacyEl.hidden = true; console.warn('Could not read legacy snapshots:', err); });
+loadTexts().catch(err => { textsText.textContent = `Could not read stored texts: ${err.message}`; });

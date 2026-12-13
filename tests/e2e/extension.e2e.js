@@ -1101,3 +1101,79 @@ test('Reader Mode still shows the page article when Readability throws', async (
   expect(text).toContain('No article was detected');
   await page.close();
 });
+
+// ── Clearing the stored article texts ─────────────────────────────────────
+
+test('Clear needs a second confirmation, then empties only the texts, and the next save is first', async () => {
+  const url = `${base}/clear-me`;
+  routes['/clear-me'] = routes['/edits'];
+  const saved = await archive(url);
+  expect(saved.textChange.status).toBe('first');
+  expect((await archive(url)).textChange.status).toBe('unchanged');
+
+  const popup = await openExtensionPage();
+  await popup.evaluate(async () => {
+    const storage = await import(chrome.runtime.getURL('lib/storage.js'));
+    await storage.saveSnapshot({ id: 'clear-legacy', originalUrl: 'https://example.test/c', timestamp: '2026-01-02T03:04:05.000Z', title: 'Legacy', html: '<p>x</p>', screenshot: '' });
+    await chrome.storage.local.set({ timestampNewSnapshots: true });
+  });
+  await popup.reload();
+  await popup.waitForSelector('#texts-clear:not([hidden])');
+  expect(await popup.innerText('#texts-text')).toMatch(/^Article texts are stored for \d+ pages?\.$/);
+
+  const filesBefore = fs.readdirSync(downloadsDir, { recursive: true }).sort();
+  await popup.click('#texts-clear');
+  expect(await storedRow(url)).toBeDefined(); // one click deletes nothing
+  expect(await popup.isVisible('#texts-yes')).toBe(true);
+  await popup.click('#texts-no');
+  expect(await storedRow(url)).toBeDefined();
+
+  await popup.click('#texts-clear');
+  await popup.click('#texts-yes');
+  await popup.waitForFunction(() => document.getElementById('texts-text').textContent === 'No article texts are stored.');
+  expect(await popup.isVisible('#texts-clear')).toBe(false);
+  expect(await popup.innerText('#texts-result')).toBe('Stored article texts cleared.');
+
+  const rest = await popup.evaluate(async () => {
+    const storage = await import(chrome.runtime.getURL('lib/storage.js'));
+    return { texts: await storage.countTexts(), legacy: (await storage.listSnapshots()).some(s => s.id === 'clear-legacy'), ts: (await chrome.storage.local.get('timestampNewSnapshots')).timestampNewSnapshots };
+  });
+  expect(rest).toEqual({ texts: 0, legacy: true, ts: true });
+  expect(fs.readdirSync(downloadsDir, { recursive: true }).sort()).toEqual(filesBefore);
+  expect(fs.existsSync(`${saved.filename}.json`)).toBe(true);
+  await popup.evaluate(() => chrome.storage.local.set({ timestampNewSnapshots: false }));
+  await popup.reload();
+  expect(await popup.innerText('#texts-text')).toBe('No article texts are stored.');
+  await popup.close();
+
+  const again = await saveViaPopup(url);
+  expect(again.line).toBe('No earlier text of this article is stored to compare with.');
+  await again.popup.close();
+
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(diffUrl(`${base}/nothing-stored`));
+  await page.waitForFunction(() => document.getElementById('message').textContent);
+  expect(await page.innerText('#message')).toBe('No earlier text is stored for this address.');
+  expect(errors).toEqual([]);
+  await page.close();
+});
+
+test('when clearing fails the popup says why and not that the texts were cleared', async () => {
+  const popup = await openExtensionPage();
+  await popup.evaluate(async () => {
+    const storage = await import(chrome.runtime.getURL('lib/storage.js'));
+    await storage.putText({ key: 'fail-clear', current: { savedAt: new Date().toISOString() } });
+  });
+  await popup.reload();
+  await popup.waitForSelector('#texts-clear:not([hidden])');
+  await popup.evaluate(() => { indexedDB.open = () => { throw new Error('storage is broken'); }; });
+  await popup.click('#texts-clear');
+  await popup.click('#texts-yes');
+  await popup.waitForFunction(() => document.getElementById('texts-result').textContent);
+  expect(await popup.innerText('#texts-result')).toBe('Could not clear stored texts: storage is broken');
+  expect(await popup.innerText('#texts-text')).toMatch(/^Article texts are stored/);
+  await popup.close();
+  expect(await storedRow('fail-clear')).toBeDefined();
+});
