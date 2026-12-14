@@ -67,6 +67,16 @@ const paras = (...words) => words.map(w => `<p>${sentence(w)}</p>`).join('');
 const h1Page = h1 => page18('<title>Harbour board approves the new pier budget</title><meta property="og:title" content="Harbour board approves the new pier budget">',
   `<article><h1>${h1}</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`);
 
+// An article page whose paragraphs `.gone` (external stylesheet), `.inl` (a <style> element) and a style attribute hide.
+const cmpPage = paragraphs => page18('<title>Harbour board approves the new pier budget</title><link rel="stylesheet" href="/css/cmp.css"><style>.inl { display: none }</style>',
+  `<article><h1>Harbour board approves the new pier budget</h1>${paragraphs.map(p => `<p class="imported">${p}</p>`).join('')}
+<p class="gone">${sentence('EXTHIDDEN')}</p><p class="inl">${sentence('STYLEHIDDEN')}</p><p style="display: none">${sentence('ATTRHIDDEN')}</p>
+<img src="/img.png" width="40" height="40"></article>`);
+
+// An article page whose last paragraph `.t` a linked stylesheet shows and a <style> hides, in the order of `head`.
+const orderPage = head => page18(`<title>Harbour board approves the new pier budget</title>${head}`,
+  `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t">${sentence('ORDERED')}</p></article>`);
+
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
 <link rel="stylesheet" href="/css/style.css"></head><body>
@@ -158,6 +168,29 @@ const routes = {
   '/ldteaser': ['text/html', page18('<title>Teaser fixture</title>', `<article><h1>Teaser fixture</h1><p>Teaser text only.</p>
 <div style="display: none"><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"Teaser fixture","articleBody":"${[1, 2, 3, 4].map(() => sentence('LDTEASER')).join(' ')}"}</script></div></article>`)],
   '/tsfail': ['text/html', editsPage(EDITS)],
+  // Pages for the compare page: text hidden by an external stylesheet, a <style> element and a style attribute.
+  '/cmp': ['text/html', cmpPage(EDITS)],
+  '/cmp?utm_source=mail': ['text/html', cmpPage(EDITS)],
+  '/cmp-other': ['text/html', cmpPage(EDITS)],
+  '/css/cmp.css': ['text/css', '@import url("cmp-imported.css"); .gone { display: none }'],
+  '/css/cmp-imported.css': ['text/css', '.imported { color: rgb(1, 2, 3) }'],
+  '/cmp-latin': ['text/html; charset=windows-1252', Buffer.from(`<!doctype html><html><head><title>Caf\xe9 board approves the pier budget</title></head><body><article><h1>Caf\xe9 board approves the pier budget</h1>${EDITS.map(p => `<p>${p.replace(/harbour/g, 'caf\xe9')}</p>`).join('')}</article></body></html>`, 'latin1')],
+  // Only a JSON-LD headline differs from the title (a saved file holds no scripts).
+  '/cmp-ld': ['text/html', page18('<title>Harbour board approves the new pier budget</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"JSON-LD headline of the pier story"}</script>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // A <style> after a linked stylesheet wins a tie between them, and before it loses; Chrome's file puts it first.
+  '/order-link-style': ['text/html', orderPage('<link rel="stylesheet" href="/css/shown.css"><style>.t { display: none }</style>')],
+  '/order-style-link': ['text/html', orderPage('<style>.t { display: none }</style><link rel="stylesheet" href="/css/shown.css">')],
+  '/css/shown.css': ['text/css', '.t { display: block }'],
+  // Cascade layers in the order each is first declared: z1, z2, w; w, declared by the second <style> and the last <link>,
+  // hides `.t`. With the <style>s first or last, w comes before z2 or before z1, which show it, in both readings.
+  '/order-layers': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w.css">')],
+  '/css/layer-z2.css': ['text/css', '@layer z2 { .t { display: block } }'],
+  '/css/layer-w.css': ['text/css', '@layer w { .u { color: rgb(1, 2, 3) } }'],
+  // A <style> that imports a stylesheet by an address relative to the page.
+  '/style-import': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>@import url("css/style-imported.css");</style>',
+    `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="si">${sentence('STYLEIMPORTHIDDEN')}</p></article>`)],
+  '/css/style-imported.css': ['text/css', '.si { display: none }'],
 };
 
 let tsaReply = () => null;
@@ -1100,6 +1133,418 @@ test('Reader Mode still shows the page article when Readability throws', async (
   expect(text).toContain('Reader article text.');
   expect(text).toContain('No article was detected');
   await page.close();
+});
+
+// ── Comparing two snapshot files (viewer/compare.html) ────────────────────
+
+const NOTE = 'Compares extracted article text only, not the saved files: the .mhtml and .tsr files are the evidence, this comparison is not.';
+const CMP_V2 = EDITS.map((p, i) => (i === 2 ? p.replace('The chair promised that noisy work would stop at ten in the evening.', 'No limit on night hours was agreed.') : p));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let cmpDir; // crafted copies of saved files
+afterAll(() => { if (cmpDir) fs.rmSync(cmpDir, { recursive: true, force: true }); });
+
+let pair;
+/**
+ * Two saves of /cmp by the real extension, made on first use so that each test runs alone: `a` (earlier) and `b`
+ * (later, one sentence replaced), each [mhtml, record], and the key of their stored texts.
+ */
+async function savedPair() {
+  if (pair) return pair;
+  const a = await saveViaPopup(`${base}/cmp`); // the compare page reads the files, so any save path will do
+  await a.popup.close();
+  expect(a.response.success).toBe(true);
+  await sleep(1100); // the records tell the saves apart by the second
+  routes['/cmp'][1] = cmpPage(CMP_V2);
+  const b = await archive(`${base}/cmp`);
+  routes['/cmp'][1] = cmpPage(EDITS);
+  expect(b.success).toBe(true);
+  expect(b.textChange).toMatchObject({ status: 'changed', paragraphs: 1 });
+  pair = { a: [a.response.filename, `${a.response.filename}.json`], b: [b.filename, `${b.filename}.json`], key: b.textChange.key };
+  return pair;
+}
+
+/** Copy of a saved file with `edit` applied to its text (bytes kept as they are), written under cmpDir. */
+function craft(file, name, edit) {
+  cmpDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'newsarchive-cmp-'));
+  const out = path.join(cmpDir, name);
+  fs.writeFileSync(out, edit(fs.readFileSync(file, 'latin1')), 'latin1');
+  return out;
+}
+const dropPart = (location) => text => {
+  const marker = '--' + /boundary="([^"]+)"/.exec(text)[1];
+  return text.split(marker).filter(part => !part.includes(`Content-Location: ${location}\r\n`)).join(marker);
+};
+
+const compareUrl = () => `chrome-extension://${extensionId}/viewer/compare.html`;
+/** Open the compare page and choose files: `{ earlier: [mhtml, record, tsr], later: [...] }` (a missing entry is skipped). */
+async function compareFiles(sides) {
+  const page = await context.newPage();
+  await page.goto(compareUrl());
+  for (const [slot, files] of Object.entries(sides)) {
+    for (const [i, kind] of ['mhtml', 'record', 'tsr'].entries()) {
+      if (files[i]) await page.setInputFiles(`#slot-${slot} .f-${kind}`, files[i]);
+    }
+  }
+  return page;
+}
+// Both files are read: the message is set and is no longer the prompt the page shows before.
+const settled = page => page.waitForFunction(() => !['', 'Choose a snapshot in each slot to compare them.'].includes(document.getElementById('message').textContent));
+const info = (page, slot) => page.innerText(`#slot-${slot} .info`);
+
+test('the popup opens the compare page, which has an Earlier and a Later slot', async () => {
+  const popup = await openExtensionPage();
+  const [page] = await Promise.all([context.waitForEvent('page'), popup.click('#compare-link')]);
+  await popup.close();
+  await page.waitForLoadState();
+  expect(page.url()).toBe(compareUrl());
+  expect(await page.locator('.slot h2').allTextContents()).toEqual(['Earlier snapshot', 'Later snapshot']);
+  for (const slot of ['earlier', 'later']) {
+    expect(await page.locator(`#slot-${slot} input[type=file]`).evaluateAll(l => l.map(i => i.accept))).toEqual(['.mhtml', '.json', '.tsr']);
+  }
+  await page.close();
+});
+
+test('two saves with one edited sentence: that sentence is a word-level change, the rest is unchanged, as in diff.html', async () => {
+  const cmpFiles = await savedPair();
+  const page = await compareFiles({ earlier: cmpFiles.a, later: cmpFiles.b });
+  await settled(page);
+  expect(await page.locator('#rows del').allTextContents()).toEqual(['The chair promised that noisy work would stop at ten in the evening.']);
+  expect(await page.locator('#rows ins').allTextContents()).toEqual(['No limit on night hours was agreed.']);
+  expect(await page.locator('#rows .para').count()).toBe(1);
+  expect(await page.locator('#rows .para.changed').count()).toBe(1);
+  expect(await page.locator('#rows .same').count()).toBe(EDITS.length - 1);
+  expect(await page.locator('#rows .headline').count()).toBe(1);
+  const message = await page.innerText('#message');
+  const rows = await page.innerHTML('#rows');
+
+  const diff = await context.newPage();
+  await diff.goto(diffUrl(cmpFiles.key));
+  await diff.waitForSelector('#rows .para');
+  expect(message).toBe(await diff.innerText('#message'));
+  expect(rows).toBe(await diff.innerHTML('#rows'));
+  expect(await diff.innerText('#note')).toBe(NOTE);
+  await diff.close();
+
+  // The wording the page always shows.
+  expect(await page.innerText('#note')).toBe(NOTE);
+  expect(await page.innerText('#version')).toBe(`Extension version ${await page.evaluate(() => chrome.runtime.getManifest().version)}.`);
+  const differences = await page.innerText('#differences');
+  for (const part of ['JSON-LD', 'byline', '1280 px', 'live tab', 'adoptedStyleSheets']) expect(differences).toContain(part);
+  await page.close();
+
+  // Without changes the result is only this line.
+  const same = await compareFiles({ earlier: [cmpFiles.a[0]], later: [cmpFiles.a[0]] });
+  await settled(same);
+  expect(await same.innerText('#message')).toBe('No change in the extracted article text.');
+  expect(await same.locator('#rows .para').count()).toBe(0);
+  await same.close();
+});
+
+test('the text read from a file equals the text stored at save time, for hidden and styled text', async () => {
+  const cases = [
+    ['/cmp-other', ['EXTHIDDEN', 'STYLEHIDDEN', 'ATTRHIDDEN'], []], // external stylesheet, <style> element, style attribute
+    ['/vis-child', ['WRAPPEROWN'], ['CHILDSHOWN']],
+    ['/caps', [], ['Harbour board approves the new pier budget']], // h1 with text-transform: raw case
+    ['/hidden', ['DISPLAYNONE', 'VISIBILITYHIDDEN', 'OPACITYZERO'], ['CONTENTSKEPT']],
+  ];
+  for (const [route, absent, present] of cases) {
+    const saved = await archive(`${base}${route}`);
+    expect(saved.success).toBe(true);
+    const stored = (await storedRow(saved.textChange.key)).current;
+    const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+    await settled(page);
+    expect(await page.locator('#slot-earlier .slot-title').innerText()).toBe(stored.title);
+    expect(await page.locator('#slot-earlier .slot-headline').innerText()).toBe(stored.headline);
+    expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
+    const text = await page.innerText('body');
+    for (const word of absent) expect(text).not.toContain(word);
+    for (const word of present) expect(text).toContain(word);
+    await page.close();
+  }
+});
+
+test('a JSON-LD title is the one documented difference from the stored text', async () => {
+  const saved = await archive(`${base}/cmp-ld`);
+  const stored = (await storedRow(saved.textChange.key)).current;
+  expect(stored.title).toBe('JSON-LD headline of the pier story'); // read from the live page
+  const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+  await settled(page);
+  expect(await page.locator('#slot-earlier .slot-title').innerText()).toBe('Harbour board approves the new pier budget'); // the file holds no scripts
+  expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs.slice(1)); // only the title line differs
+  expect(await page.locator('#slot-earlier .slot-headline').innerText()).toBe(stored.headline);
+  await page.close();
+});
+
+test('a stylesheet that is not in the file stops the reading, and hidden text never shows', async () => {
+  const cmpFiles = await savedPair();
+  const broken = craft(cmpFiles.a[0], 'no-css.mhtml', dropPart(`${base}/css/cmp.css`));
+  // both sides are cut, so that no frame of an intact file holds the hidden text
+  const page = await compareFiles({ earlier: [broken], later: [craft(cmpFiles.b[0], 'no-css-later.mhtml', dropPart(`${base}/css/cmp.css`))] });
+  await page.waitForSelector('#slot-later .error');
+  await page.waitForSelector('#slot-earlier .error');
+  const error = await page.innerText('#slot-earlier .error');
+  expect(error).toContain('no-css.mhtml');
+  expect(error).toContain(`${base}/css/cmp.css`);
+  expect(error).toContain('is not in the file');
+  expect(await page.locator('#rows *').count()).toBe(0);
+  expect(await page.locator('#frame-earlier iframe').count()).toBe(0);
+  for (const word of ['EXTHIDDEN', 'STYLEHIDDEN', 'ATTRHIDDEN']) expect(await page.content()).not.toContain(word);
+  expect(await page.innerText('#slot-later .error')).toContain('no-css-later.mhtml');
+  await page.close();
+});
+
+// A file is read with its <style> elements where Chrome put them, and again after its linked stylesheets: a <style> that
+// hid text by coming after a <link>, or showed it by coming before one, makes the two readings differ. A cascade layer
+// that both declare is refused before, since its order can differ from both readings.
+test("a page whose text depends on where its <style> elements were is refused, and its hidden text never shows", async () => {
+  const lost = "Chrome's file does not keep where the page's <style> elements were, and";
+  const causes = {
+    '/order-link-style': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
+    '/order-style-link': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
+    '/order-layers': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
+  };
+  for (const [route, cause] of Object.entries(causes)) {
+    const saved = await archive(`${base}${route}`);
+    expect(saved.success).toBe(true);
+    const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+    await page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
+    expect(await page.content()).not.toContain('ORDERED');
+    expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(saved.filename)}: ${cause}`);
+    expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
+    await page.close();
+  }
+  // A page whose <style> and linked stylesheet set nothing in common reads the same both ways.
+  const cmpFiles = await savedPair();
+  const page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [cmpFiles.a[0]] });
+  await settled(page);
+  expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
+  expect(await page.locator('#frame-earlier iframe').count()).toBe(1);
+  await page.close();
+});
+
+test("a <style> that imports a stylesheet by a relative address reads it against the page's address", async () => {
+  const saved = await archive(`${base}/style-import`);
+  expect(saved.success).toBe(true);
+  const stored = (await storedRow(saved.textChange.key)).current;
+  const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+  await page.waitForFunction(() => document.querySelector('.info .error') || document.getElementById('message').textContent.startsWith('No change'));
+  expect(await page.locator('.info .error').allInnerTexts()).toEqual([]);
+  expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
+  expect(await page.innerText('body')).not.toContain('STYLEIMPORTHIDDEN');
+  await page.close();
+});
+
+// Hand-made files (tests/fixtures/mhtml/crafted) whose page hides the sentence with HIDDEN<NAME> in it. Each one that is
+// read hides it in a way that a stylesheet Chrome ignores, an @import condition, a <noscript>, an @charset, a decoy
+// part at the address without the page's <base href> or a rewrite of an address that Chrome reads inside a CSS string
+// (after a comment, an escaped quote or a string that a newline ends) could undo, or keeps it in a shadow root, whose
+// text is not article text; or with a selector that a rewrite of an image address could undo (an @namespace, a style()
+// query, an img src) or that matches next to a <noscript> or a <link> (sibling-selectors, twice); data-link hides it
+// with a stylesheet linked at a data: address, which Chrome reads from the page. The import-* ones that are refused
+// hide it with a stylesheet imported in a form that Chrome reads but the rewrite of addresses does not, or import it 25
+// or 10 times a level, or 3000 times in one <style> in that form (import-many, refused by its count before the page is
+// parsed) or 1001 times written with an escape in a linked stylesheet (import-escaped-many, refused by its count before
+// the page is laid out); data-link-imports imports 1001 times from a base64 data: stylesheet (refused by its count, too);
+// shadow-hosts hides it with shadow roots.
+const CRAFTED = path.join(__dirname, '../fixtures/mhtml/crafted');
+const marker = name => `HIDDEN${name.replace(/\W/g, '').toUpperCase()}`;
+
+test('text a hand-made file hides never shows, and a file that cannot be read faithfully is refused by name', async () => {
+  const fixture = name => ({ name, file: path.join(CRAFTED, `${name}.mhtml`), hidden: marker(name) });
+  const read = ['alternate-stylesheet', 'disabled-link', 'link-type', 'late-import', 'import-supports', 'import-layer',
+    'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import', 'shadow-no-light-text',
+    'string-url', 'string-url-single', 'string-import', 'comment-quote', 'escaped-quote', 'bad-string', 'namespace-url',
+    'namespace-default', 'namespace-linked', 'style-query-url', 'style-query-two-urls', 'img-src', 'sibling-selectors', 'data-link'].map(fixture);
+  // A stylesheet of 3 MB, over the 2 MB that Chrome allows some URLs, still applies from its data: address.
+  const big = { ...fixture('charset-utf16'), name: 'big-stylesheet' };
+  big.file = craft(big.file, 'big-stylesheet.mhtml', t => t.replace('@charset "utf-16";', '.pad { color: red }\n'.repeat(160000)));
+  read.push(big);
+  const refused = {
+    'two-parts-one-address': 'the file has two parts at http://127.0.0.1:1/a.css, so which one the page used is not known',
+    'stylesheet-not-css': 'the stylesheet http://127.0.0.1:1/a.css is text/html in the file, not text/css',
+    'address-not-url': 'the address it was saved from (not a url) is not a URL',
+    ...Object.fromEntries(['import-escaped', 'import-escaped-url', 'import-no-space', 'import-comment', 'import-in-linked-sheet'].map(name =>
+      [name, 'the stylesheet http://127.0.0.1:1/a.css did not load from the file, so the page cannot be read faithfully (text it hides could show)'])),
+    'import-fan-out': 'the page rebuilt from the file would be over 128 MB (it uses a stylesheet many times, and each use is a copy), so it is not read',
+    ...Object.fromEntries(['import-wide', 'import-many', 'import-escaped-many', 'data-link-imports'].map(name =>
+      [name, "the page's stylesheets import other stylesheets more than 1000 times in all (each use of a stylesheet counts), so it is not read"])),
+    'shadow-hosts': 'the page has text inside an element with a shadow root (<news-open>), which decided what of that text showed and is not kept in the file, so text it hides could show',
+  };
+  const problems = [];
+  for (const { name, file, hidden } of [...read, ...Object.keys(refused).map(fixture)]) {
+    const page = await compareFiles({ earlier: [file], later: [file] });
+    try {
+      await page.waitForFunction(() => document.querySelector('.info .error') || document.getElementById('message').textContent.startsWith('No change'), null, { timeout: 15000 });
+    } catch { problems.push(`${name}: neither a result nor an error was shown`); }
+    if (name === read[0].name && [await page.getAttribute('#message', 'role'), await page.getAttribute('#warnings', 'role')].join() !== 'status,status') problems.push('#message and #warnings are not status regions');
+    const seen = {
+      rows: await page.innerText('#rows'),
+      message: await page.innerText('#message'),
+      info: await page.innerText('#slots'),
+      frame: await page.locator('#frame-earlier iframe').evaluateAll(f => f.map(x => x.contentDocument.body.innerText).join('')),
+    };
+    for (const [where, text] of Object.entries(seen)) if (text.includes(hidden)) problems.push(`${name}: the hidden text shows in ${where}`);
+    if (await page.locator('#frame-earlier iframe').evaluateAll(f => f.some(x => [...x.contentDocument.querySelectorAll('*')].some(e => e.shadowRoot)))) problems.push(`${name}: a shadow root was attached`);
+    const error = await page.locator('#slot-earlier .error').allInnerTexts();
+    if (refused[name]) {
+      if (error[0] !== `${name}.mhtml: ${refused[name]}`) problems.push(`${name}: error ${JSON.stringify(error)}`);
+      else if (await page.getAttribute('#slot-earlier .error', 'role') !== 'alert') problems.push(`${name}: the error is not an alert`);
+    } else {
+      if (error.length) problems.push(`${name}: error ${error[0]}`);
+      if (seen.message !== 'No change in the extracted article text.' || !seen.rows.includes('A spokesperson for the ferry company')) problems.push(`${name}: not read (${seen.message})`);
+    }
+    await page.close();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('a hand-edited file with scripts, images, frames and forms makes no request and runs nothing', async () => {
+  const cmpFiles = await savedPair();
+  const leak = `${base}/leak`;
+  const inject = `<script>parent.__ran=1;fetch("${leak}/inline")</script><script src=3D"${leak}/script.js"></script>`
+    + `<img src=3D"${leak}/img.png" onerror=3D"parent.__ran=1"><style>body { background: url(${leak}/bg.png) }</style>`
+    + `<iframe src=3D"${leak}/frame"></iframe><object data=3D"${leak}/object"></object><form action=3D"${leak}/form"><input name=3Dq></form>`;
+  const crafted = craft(cmpFiles.b[0], 'crafted.mhtml', t => t.replace('<!DOCTYPE html><html><head>', m => m + inject));
+  expect(fs.readFileSync(crafted, 'latin1')).toContain('/leak/frame');
+  const before = hits.length;
+  const page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [crafted] });
+  await settled(page);
+  await sleep(500);
+  expect(hits.slice(before)).toEqual([]);
+  expect(await page.evaluate(() => window.__ran)).toBeUndefined();
+  const frame = page.locator('#frame-later iframe');
+  expect(await frame.getAttribute('sandbox')).toBe('allow-same-origin');
+  const first = await frame.evaluate(f => { const m = f.contentDocument.head.firstElementChild; return [m.localName, m.httpEquiv, m.content, f.contentWindow.__ran]; });
+  expect(first.slice(0, 2)).toEqual(['meta', 'Content-Security-Policy']);
+  expect(first[2]).toBe("default-src 'none'; style-src 'unsafe-inline' data:");
+  expect(first[3]).toBeUndefined();
+  expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
+  await page.close();
+});
+
+test('each side shows its hash and whether the file matches its record, differs from it, or has none', async () => {
+  const cmpFiles = await savedPair();
+  const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const altered = craft(cmpFiles.b[0], 'altered.mhtml', t => t.replace('Subject: Harbour', 'Subject: Harbouz'));
+  const unreadable = craft(cmpFiles.a[0], 'record.json', () => 'not json');
+  expect(fs.readFileSync(altered).length).toBe(fs.readFileSync(cmpFiles.b[0]).length);
+
+  const page = await compareFiles({ earlier: [cmpFiles.a[0], cmpFiles.a[1]], later: [altered, cmpFiles.b[1]] });
+  await settled(page);
+  expect(await info(page, 'earlier')).toContain(`File: ${path.basename(cmpFiles.a[0])}\nSHA-256: ${sha(cmpFiles.a[0])}`);
+  expect(await info(page, 'earlier')).toContain('Matches its record.');
+  expect(await info(page, 'later')).toContain(`SHA-256: ${sha(altered)}`);
+  expect(await info(page, 'later')).toContain('Differs from its record');
+  expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
+  // Choosing a file again clears the result at once, before the file is read.
+  expect(await page.evaluate(() => {
+    document.querySelector('#slot-later .f-mhtml').dispatchEvent(new Event('change'));
+    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent];
+  })).toEqual([0, '']);
+  await settled(page);
+  expect(await page.locator('#rows .para.changed').count()).toBe(1);
+
+  await page.setInputFiles('#slot-later .f-record', []);
+  await page.setInputFiles('#slot-earlier .f-record', unreadable);
+  await page.waitForFunction(() => document.querySelector('#slot-later .info').innerText.includes('No record chosen.'));
+  expect(await info(page, 'earlier')).toContain('The record could not be read');
+  await page.close();
+});
+
+test('a timestamp response is reported as containing the file hash, never as valid', async () => {
+  const cmpFiles = await savedPair();
+  await setTimestampOption(true);
+  let saved;
+  try {
+    tsaReply = hit => grant(hit.body);
+    saved = await archive(`${base}/cmp-other`);
+  } finally {
+    await setTimestampOption(false);
+  }
+  expect(fs.existsSync(`${saved.filename}.tsr`)).toBe(true);
+  const other = path.join(__dirname, '../fixtures/timestamp/digicert-probe.tsr'); // a response for another hash
+  const page = await compareFiles({ earlier: [saved.filename, null, `${saved.filename}.tsr`], later: [cmpFiles.b[0], null, other] });
+  await settled(page);
+  const own = await info(page, 'earlier'), foreign = await info(page, 'later');
+  expect(own).toContain("The timestamp response contains this file's hash. Its signature is not checked here: verify it with openssl ts -verify.");
+  expect(foreign).toContain('The timestamp response does not match this file:');
+  expect(own + foreign).not.toMatch(/\bvalid/i);
+  expect(await info(page, 'earlier')).not.toContain('No timestamp chosen.');
+  await page.close();
+});
+
+test('warnings: different addresses and an older Later record show; fragments and tracking parameters do not', async () => {
+  const cmpFiles = await savedPair();
+  // /cmp-other is another address, the same text
+  const other = await archive(`${base}/cmp-other`);
+  let page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [other.filename] });
+  await settled(page);
+  expect(await page.innerText('#warnings')).toContain('different addresses');
+  expect(await page.innerText('#message')).toBe('No change in the extracted article text.'); // still compared
+  await page.close();
+
+  // /cmp?utm_source=mail and /cmp#top are the address of /cmp
+  const utm = await archive(`${base}/cmp?utm_source=mail`);
+  const fragment = craft(cmpFiles.b[0], 'fragment.mhtml', t => t.replace(new RegExp(`(Content-Location: ${base}/cmp)\r\n`, 'g'), '$1#top\r\n').replace(`Snapshot-Content-Location: ${base}/cmp\r\n`, `Snapshot-Content-Location: ${base}/cmp#top\r\n`));
+  expect(fs.readFileSync(fragment, 'latin1')).toContain('/cmp#top');
+  for (const later of [utm.filename, fragment]) {
+    page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [later] });
+    await settled(page);
+    expect(await page.innerText('#warnings')).toBe('');
+    await page.close();
+  }
+
+  // the records are in the wrong order
+  page = await compareFiles({ earlier: cmpFiles.b, later: cmpFiles.a });
+  await settled(page);
+  expect(await page.innerText('#warnings')).toContain('record of the Later snapshot is older');
+  await page.close();
+  page = await compareFiles({ earlier: cmpFiles.a, later: cmpFiles.b });
+  await settled(page);
+  expect(await page.innerText('#warnings')).toBe('');
+  await page.close();
+});
+
+test('a file that is not MHTML, or is cut short, is named with its cause and the other slot keeps its result', async () => {
+  const cmpFiles = await savedPair();
+  const html = craft(cmpFiles.a[0], 'page.mhtml', () => '<!doctype html><html><body><p>Just a page.</p></body></html>');
+  const cut = craft(cmpFiles.a[0], 'cut.mhtml', t => t.slice(0, t.length - 400));
+  let page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [html] });
+  await page.waitForSelector('#slot-later .error');
+  expect(await page.innerText('#slot-later .error')).toBe('page.mhtml: it is not an MHTML file (the first header block has no multipart Content-Type)');
+  expect(await info(page, 'earlier')).toContain('Title: Harbour board approves the new pier budget');
+  expect(await page.locator('#rows *').count()).toBe(0);
+  await page.setInputFiles('#slot-later .f-mhtml', cut);
+  await page.waitForFunction(() => document.querySelector('#slot-later .error')?.innerText.startsWith('cut.mhtml'));
+  expect(await page.innerText('#slot-later .error')).toContain('cut short');
+  await page.close();
+});
+
+test('the comparison does not depend on the extension storage and writes nothing to it', async () => {
+  const cmpFiles = await savedPair();
+  // Observed from the service worker: the popup opens newsarchive-texts itself, and the compare page is under test.
+  const state = () => worker.evaluate(async () => ({ dbs: (await indexedDB.databases()).map(d => d.name).sort(), keys: Object.keys(await chrome.storage.local.get(null)).sort() }));
+  const withTexts = await context.newPage();
+  await withTexts.goto(compareUrl());
+  await withTexts.setInputFiles('#slot-earlier .f-mhtml', cmpFiles.a[0]);
+  await withTexts.setInputFiles('#slot-later .f-mhtml', cmpFiles.b[0]);
+  await settled(withTexts);
+  const rows = await withTexts.innerHTML('#rows');
+  await withTexts.close();
+
+  await worker.evaluate(() => new Promise((resolve, reject) => {
+    const r = indexedDB.deleteDatabase('newsarchive-texts');
+    r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
+  }));
+  const before = await state();
+  expect(before.dbs).not.toContain('newsarchive-texts');
+
+  const page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [cmpFiles.b[0]] });
+  await settled(page);
+  expect(await page.innerHTML('#rows')).toBe(rows);
+  expect(await page.locator('#rows .para.changed').count()).toBe(1);
+  await page.close();
+  expect(await state()).toEqual(before);
 });
 
 // ── Clearing the stored article texts ─────────────────────────────────────

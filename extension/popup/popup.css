@@ -239,6 +239,10 @@ a:hover {
   color: #8b949e;
 }
 
+.footer a + a {
+  margin-left: 12px;
+}
+
 .texts {
   margin-top: 12px;
   font-size: 12px;

@@ -130,6 +130,18 @@ export function headlineKey(s) {
 }
 
 /**
+ * The paragraphs that are compared for an article `{ title, headline, paragraphs }` (see article.js): the title and the
+ * page's own h1 first, once each by headlineKey, a copy of them in the body dropped, everything normalized.
+ * null when nothing is left.
+ */
+export function comparedText(article) {
+  if (!article) return null;
+  const heads = normalizeParagraphs([article.title || '', article.headline || '']).filter((h, i, all) => all.findIndex(x => headlineKey(x) === headlineKey(h)) === i);
+  const paragraphs = heads.concat(normalizeParagraphs(article.paragraphs).filter(p => !heads.some(h => headlineKey(h) === headlineKey(p))));
+  return paragraphs.length ? paragraphs : null;
+}
+
+/**
  * diffParagraphs of two stored texts (`{ title, headline, paragraphs }`). A save whose h1 equalled its title has one
  * line for both. Against a save whose h1 now differs, that line is used twice (placed where the other save has its h1),
  * so the edited h1 is paired with it and shown as a word diff, not as an added line.
