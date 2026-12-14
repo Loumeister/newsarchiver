@@ -281,9 +281,9 @@ function sharedLayer(doc, cid) {
   return [...sides[0]].find(name => sides[1].has(name));
 }
 
-// What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle). Their values in a declaration
-// are also given when `all` sets them, the one shorthand that does.
-const HIDING = ['display', 'visibility', 'opacity', 'content-visibility'];
+// What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle), and `all`, the one shorthand
+// that sets them: not every Chrome gives the var() of `all: var(--x)` back as their value.
+const HIDING = ['display', 'visibility', 'opacity', 'content-visibility', 'all'];
 // A --name in CSS text, escapes after the two hyphens included (two hyphens written as escapes are not found, which
 // only a hand-made stylesheet does): a custom property that a value, a fallback or a style() query uses.
 const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])*/gi;
@@ -293,9 +293,9 @@ const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\
  * undefined: a custom property that both a cid: stylesheet and another stylesheet set, in rules at any depth, to more
  * than one value between them (a registration with @property counts as a value), and that a property in HIDING uses,
  * in a stylesheet or a style attribute: in its value, through custom properties that it uses in turn, or in a
- * @container query around it. One tie decides the custom
- * property and another the property that uses it, and each reading of readSnapshotText can get one of them wrong; with
- * one value, order cannot change it. A custom function (@function) is not analysed.
+ * @container query around it. One tie decides the custom property and another the property that uses it, and each
+ * reading of readSnapshotText can get one of them wrong; with one value, order cannot change it. A custom function
+ * (@function) is not analysed.
  * @param {Set<Element>} cid as for sharedLayer
  */
 function sharedProperty(doc, cid) {
