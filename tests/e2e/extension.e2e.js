@@ -1363,7 +1363,7 @@ test('a page whose hidden text depends on a custom property that its <style>s an
 });
 
 // Hand-made files with cid: stylesheets (the <style>s) and linked ones, read by readSnapshotText in the compare page.
-test('a custom property both sides set is refused when what hides text uses it, in any way, and only then', async () => {
+test('a custom property both sides set is refused when what hides text uses it, in any way, and only then, as is a custom function, and no frame is left', async () => {
   const file = ({ cid, links, attr = '', parts = {} }) => {
     const at = 'http://127.0.0.1:1/article';
     const all = [
@@ -1395,20 +1395,32 @@ test('a custom property both sides set is refused when what hides text uses it, 
     'one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'] },
     'a style attribute and one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'], attr: '--d: none' },
     'a style query around a color': { cid: ['article { --d: a }'], links: ['article { --d: b } @container style(--d: a) { .t { color: red } }'] },
+    // its descriptors set nothing that hides text
+    '@position-try': { cid: ['.t { --d: block; position-try-fallbacks: --p }'], links: ['@position-try --p { top: anchor(bottom); margin: var(--d) } .t { --d: 1px }'] },
   };
+  // a custom function is not analysed
+  const fn = { '@function': { cid: ['@function --f() { result: none }'], links: ['.t { display: --f() }'] } };
   const page = await context.newPage();
   await page.goto(compareUrl());
-  const files = Object.fromEntries(Object.entries({ ...refused, ...read }).map(([name, c]) => [name, file(c)]));
+  const files = Object.fromEntries(Object.entries({ ...refused, ...read, ...fn }).map(([name, c]) => [name, file(c)]));
+  // each result is the error or null, and the number of frames then left in the host
   const results = await page.evaluate(async files => {
     const { readSnapshotText } = await import(chrome.runtime.getURL('viewer/snapshot-text.js'));
-    const out = {};
+    const host = document.getElementById('frame-earlier'), out = {};
     for (const [name, text] of Object.entries(files)) {
-      try { await readSnapshotText(new TextEncoder().encode(text), document.getElementById('frame-earlier')); out[name] = null; } catch (err) { out[name] = err.message; }
+      let error = null;
+      try { await readSnapshotText(new TextEncoder().encode(text), host); } catch (err) { error = err.message; }
+      out[name] = [error, host.children.length];
     }
     return out;
   }, files);
-  const cause = "Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)";
-  expect(results).toEqual({ ...Object.fromEntries(Object.keys(refused).map(name => [name, cause])), ...Object.fromEntries(Object.keys(read).map(name => [name, null])) });
+  const lost = "Chrome's file does not keep where the page's <style> elements were, and";
+  const cause = `${lost} the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`;
+  expect(results).toEqual({
+    ...Object.fromEntries(Object.keys(refused).map(name => [name, [cause, 0]])),
+    ...Object.fromEntries(Object.keys(read).map(name => [name, [null, 1]])),
+    '@function': [`${lost} its stylesheets define the custom function --f, whose result can depend on it and is not checked, so it is not read (text it hides could show)`, 0],
+  });
   await page.close();
 });
 

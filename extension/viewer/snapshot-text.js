@@ -286,14 +286,16 @@ const HIDING = ['display', 'visibility', 'opacity', 'content-visibility'];
 const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])*/gi;
 
 /**
- * A custom property that both a cid: stylesheet and another stylesheet of the page laid out in `doc` set, in a rule at any
- * depth, and that a property in HIDING uses, in a stylesheet or a style attribute: in its value, through custom
- * properties that it uses in turn, or in a @container query around it; or undefined. One tie decides the custom
- * property and another the property that uses it, and each reading of readSnapshotText can get one of them wrong.
+ * Why a value that decides whether text shows can come from more than one tie, in the page laid out in `doc`, or
+ * undefined: a custom property that both a cid: stylesheet and another stylesheet set, in a rule at any depth, and that
+ * a property in HIDING uses, in a stylesheet or a style attribute: in its value, through custom properties that it uses
+ * in turn, or in a @container query around it. One tie decides the custom property and another the property that uses
+ * it, and each reading of readSnapshotText can get one of them wrong. A custom function (@function) is not analysed.
  * @param {Set<Element>} cid as for sharedLayer
  */
 function sharedProperty(doc, cid) {
   const win = doc.defaultView, sides = [new Set(), new Set()], uses = new Map(), used = new Set();
+  let fn;
   const probe = doc.createElement('i').style;
   // Chrome gives a declared name without escapes and a used one as written, so Chrome takes the escapes out of the latter.
   const names = text => [...text.matchAll(CUSTOM_NAME)].map(([name]) => {
@@ -304,7 +306,7 @@ function sharedProperty(doc, cid) {
   // `context` holds the names that the @container queries around the declarations use.
   const scan = (style, side, context) => {
     for (const name of style) {
-      if (!name.startsWith('--')) continue;
+      if (typeof name !== 'string' || !name.startsWith('--')) continue; // the descriptors of @position-try give none
       side?.add(name);
       if (!uses.has(name)) uses.set(name, []);
       uses.get(name).push(...names(style.getPropertyValue(name)), ...context);
@@ -316,6 +318,7 @@ function sharedProperty(doc, cid) {
   };
   const walk = (rules, side, context) => {
     for (const rule of rules) {
+      if (win.CSSFunctionRule && rule instanceof win.CSSFunctionRule) { fn ??= rule.name; continue; }
       if (rule.style) scan(rule.style, side, context); // a style rule, nested or not, and nested declarations
       if (rule.cssRules) walk(rule.cssRules, side, rule instanceof win.CSSContainerRule ? [...context, ...names(rule.conditionText)] : context);
       if (rule.styleSheet) walk(rule.styleSheet.cssRules, side, context); // an @import
@@ -323,8 +326,10 @@ function sharedProperty(doc, cid) {
   };
   for (const sheet of doc.styleSheets) walk(sheet.cssRules, sides[cid.has(sheet.ownerNode) ? 0 : 1], []);
   for (const element of doc.querySelectorAll('[style]')) scan(element.style, null, []);
+  if (fn) return `its stylesheets define the custom function ${fn}, whose result can depend on it and is not checked`;
   for (const name of used) uses.get(name)?.forEach(n => used.add(n)); // a Set's loop also visits what it adds
-  return [...used].find(name => sides[0].has(name) && sides[1].has(name));
+  const property = [...used].find(name => sides[0].has(name) && sides[1].has(name));
+  if (property) return `the value of the custom property ${property}, which both they and its linked stylesheets set and which decides whether text shows, depends on it`;
 }
 
 /**
@@ -350,12 +355,7 @@ export async function readSnapshotText(bytes, host) {
     frame.srcdoc = page;
     host.replaceChildren(frame);
     await loaded;
-    try {
-      checkStylesheets(frame.contentDocument, base, locations);
-    } catch (err) {
-      frame.remove(); // its text is not what the page showed
-      throw err;
-    }
+    checkStylesheets(frame.contentDocument, base, locations);
     return frame.contentDocument;
   };
   // Order decides only between declarations of equal precedence, the last one winning, and the file keeps the <style>s
@@ -363,27 +363,31 @@ export async function readSnapshotText(bytes, host) {
   // last <style> that took part, which is what one of these two readings gives. What article.js asks (display, opacity
   // or content-visibility on the element or an ancestor, and the nearest visibility) is therefore hidden in at least one
   // reading when each of those values comes from one declaration. Refused because one can come from more: a cascade
-  // layer that both declare, which is ordered by where it is first declared (sharedLayer), and a custom property that
-  // both set and one of those values uses (sharedProperty). Not checked: a visibility that inherit or another keyword
-  // takes from the parent, a value that revert-layer takes from a lower layer, a rule in a @container query on the size
-  // of an element (which other declarations decide), and @keyframes, @font-face and other rules whose last definition
-  // wins.
+  // layer that both declare, which is ordered by where it is first declared (sharedLayer), a custom property that both
+  // set and one of those values uses, and a custom function (sharedProperty). Not checked: a visibility that inherit or
+  // another keyword takes from the parent, a value that revert-layer takes from a lower layer, a rule in a @container
+  // query on the size of an element (which other declarations decide), and @keyframes, @font-face and other rules whose
+  // last definition wins.
   const refuse = cause => {
-    host.replaceChildren();
     throw new Error(`Chrome's file does not keep where the page's <style> elements were, and ${cause}, so it is not read (text it hides could show)`);
   };
-  const other = moved && JSON.stringify(globalThis.articleText(await read(moved)));
-  const doc = await read(html); // the frame of the page as saved stays
-  if (moved) {
-    // the cid: links, by their places among the stylesheet links of the page as saved
-    const links = [...doc.querySelectorAll('link[rel]')].filter(link => STYLESHEET.test(link.getAttribute('rel')));
-    const cid = new Set(cidAt.map(i => links[i]));
-    const layer = sharedLayer(doc, cid);
-    if (layer) refuse(`the order of the cascade layer ${layer}, which both they and its linked stylesheets declare, depends on it`);
-    const property = sharedProperty(doc, cid);
-    if (property) refuse(`the value of the custom property ${property}, which both they and its linked stylesheets set and which decides whether text shows, depends on it`);
+  try {
+    const other = moved && JSON.stringify(globalThis.articleText(await read(moved)));
+    const doc = await read(html); // the frame of the page as saved stays
+    if (moved) {
+      // the cid: links, by their places among the stylesheet links of the page as saved
+      const links = [...doc.querySelectorAll('link[rel]')].filter(link => STYLESHEET.test(link.getAttribute('rel')));
+      const cid = new Set(cidAt.map(i => links[i]));
+      const layer = sharedLayer(doc, cid);
+      if (layer) refuse(`the order of the cascade layer ${layer}, which both they and its linked stylesheets declare, depends on it`);
+      const cause = sharedProperty(doc, cid);
+      if (cause) refuse(cause);
+    }
+    const article = globalThis.articleText(doc);
+    if (moved && JSON.stringify(article) !== other) refuse('what the page shows depends on it');
+    return { address: mhtml.main.location, article };
+  } catch (err) {
+    host.replaceChildren(); // whatever stopped the reading, the frame's text is not what the page showed
+    throw err;
   }
-  const article = globalThis.articleText(doc);
-  if (moved && JSON.stringify(article) !== other) refuse('what the page shows depends on it');
-  return { address: mhtml.main.location, article };
 }
