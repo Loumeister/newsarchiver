@@ -1376,6 +1376,13 @@ test('each side shows its hash and whether the file matches its record, differs 
   expect(await info(page, 'later')).toContain(`SHA-256: ${sha(altered)}`);
   expect(await info(page, 'later')).toContain('Differs from its record');
   expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
+  // Choosing a file again clears the result at once, before the file is read.
+  expect(await page.evaluate(() => {
+    document.querySelector('#slot-later .f-mhtml').dispatchEvent(new Event('change'));
+    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent];
+  })).toEqual([0, '']);
+  await settled(page);
+  expect(await page.locator('#rows .para.changed').count()).toBe(1);
 
   await page.setInputFiles('#slot-later .f-record', []);
   await page.setInputFiles('#slot-earlier .f-record', unreadable);

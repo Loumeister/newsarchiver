@@ -35,6 +35,8 @@ async function chooseSnapshot(slot, input) {
   const file = input.files[0];
   slot.file = file ? { name: file.name } : null;
   slot.host.replaceChildren();
+  $('rows').replaceChildren(); // the result of the previous file never stands next to this one's name
+  $('message').textContent = '';
   if (!file) return refresh();
   const f = slot.file;
   try {
