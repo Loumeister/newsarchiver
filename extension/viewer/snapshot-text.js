@@ -22,7 +22,21 @@ const dataUri = (type, bytes) => {
   return `data:${type};base64,${btoa(bin)}`;
 };
 const resolve = (href, base) => { try { return new URL(href, base).href; } catch { return href; } };
-const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
+// A data: address can be long: its start names it well enough.
+const unfaithful = (url, why) => new Error(`the stylesheet ${url.startsWith('data:') && url.length > 60 ? `${url.slice(0, 60)}…` : url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
+/** The address that the @import rules of the stylesheet at `at` are read against. A cid: part is a <style> element (or a
+ * stylesheet an extension added) that Chrome saved as a part; it keeps its addresses as written, read against the page's. */
+const importBase = (at, base) => (at.startsWith('cid:') ? base : at);
+/** The text of the stylesheet at data: address `url`, decoded as Chrome decodes it, for counting its @import rules. */
+const dataText = url => {
+  const comma = url.indexOf(',');
+  const meta = url.slice(5, comma < 0 ? url.length : comma);
+  let bin = url.slice(comma + 1).replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  if (/;[ \t]*base64[ \t]*$/i.test(meta)) {
+    try { bin = atob(bin.replace(/[ \t\n\r\f]/g, '')); } catch { throw new Error('the page has a data: stylesheet that is not valid base64, so it is not read'); }
+  }
+  return decodeCss(Uint8Array.from(bin, c => c.charCodeAt(0)), /;\s*charset=([^;]*)/i.exec(meta)?.[1]);
+};
 const tooManyImports = () => new Error(`the page's stylesheets import other stylesheets more than ${MAX_IMPORTS} times in all (each use of a stylesheet counts), so it is not read`);
 /** How many @import rules Chrome could read in `text`, at most: each "@import" and each "@\" (an at-keyword written
  * with an escape), wherever they are. Chrome tries every one, also those the rewrite does not find, before the file is
@@ -80,8 +94,10 @@ export function rewriteAddresses(css, replace) {
 /**
  * The saved page as one self-contained HTML text. Each <link> and @import of a stylesheet stays where it is, with its
  * attributes and conditions, and only its address becomes a data: address of its part in the file, so Chrome itself
- * decides which stylesheets apply, as it did at save time. Images keep their saved addresses, which the CSP blocks.
- * Addresses in the page are read against its first <base href>, as Chrome reads them; in a stylesheet, against its own.
+ * decides which stylesheets apply, as it did at save time; one that already has a data: address keeps it, as Chrome
+ * read it from the page then. Images keep their saved addresses, which the CSP blocks. Addresses in the page are read
+ * against its first <base href>, as Chrome reads them; in a stylesheet, against its own (in a cid: part, against the
+ * page's).
  * A stylesheet that is not in the file stops everything, also one Chrome would ignore: the page without it could show
  * text that it hides. Addresses in CSS are found as Chrome reads them (rewriteAddresses); a form of @import that is not
  * rewritten keeps its address, which the CSP blocks, and the frame is checked for that after it loads (checkStylesheets).
@@ -103,27 +119,29 @@ export function selfContainedHtml({ main, parts }) {
     return length;
   };
 
-  // CSS text found at `base` with each @import pointing at its part, and the most @import rules Chrome could read in it
-  // and in the stylesheets it imports (importsIn).
-  const rewrite = (text, base, depth) => {
-    if (depth > 5) throw new Error(`the stylesheet ${base} imports other stylesheets more than 5 levels deep`);
+  // CSS text whose @import addresses are read against `at`, with each @import pointing at its part, and the most @import
+  // rules Chrome could read in it and in the stylesheets it imports (importsIn).
+  const rewrite = (text, at, depth) => {
+    if (depth > 5) throw new Error(`the stylesheet ${at} imports other stylesheets more than 5 levels deep`);
     let length = text.length, imports = importsIn(text);
     const css = rewriteAddresses(text, href => {
-      const child = sheet(href, base, depth + 1);
+      const child = sheet(href, at, depth + 1);
       imports += child.imports;
-      length = within(length + child.uri.length);
+      length = within(length + (child.uri?.length ?? 0));
       return child.uri;
     });
     return { css, imports };
   };
   // The data: address of the stylesheet at `href`, in UTF-8, and the most @import rules Chrome could read in it (see
-  // rewrite), made once for each address and depth (a page can import one stylesheet many times).
-  const sheet = (href, base, depth) => {
-    const target = resolve(href, base), key = `${depth} ${target}`, part = parts.get(target);
+  // rewrite), made once for each address and depth (a page can import one stylesheet many times). A stylesheet at a
+  // data: address has no part: its address is kept (uri null), and Chrome reads it, as at save time.
+  const sheet = (href, at, depth) => {
+    const target = resolve(href, at), key = `${depth} ${target}`, part = parts.get(target);
     if (sheets.has(key)) return sheets.get(key);
+    if (target.startsWith('data:')) return { uri: null, imports: importsIn(dataText(target)) };
     if (!part) throw unfaithful(target, 'is not in the file');
     if (part.type !== 'text/css') throw new Error(`the stylesheet ${target} is ${part.type} in the file, not text/css`);
-    const { css, imports } = rewrite(decodeCss(part.bytes, part.charset).replace(/^\uFEFF?@charset\s+"[^"]*"\s*;/, ''), target, depth);
+    const { css, imports } = rewrite(decodeCss(part.bytes, part.charset).replace(/^\uFEFF?@charset\s+"[^"]*"\s*;/, ''), importBase(target, base), depth);
     const uri = dataUri('text/css;charset=utf-8', new TextEncoder().encode(css));
     sheets.set(key, { uri, imports });
     locations.set(uri, target);
@@ -166,6 +184,7 @@ export function selfContainedHtml({ main, parts }) {
     if (/(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel'))) {
       const { uri: href, imports: n } = sheet(link.getAttribute('href') || '', base, 0);
       countImports(n);
+      if (!href) continue;
       length = within(length + href.length);
       link.setAttribute('href', href);
       link.removeAttribute('integrity'); // checked at save time against the bytes served, which the file does not hold
@@ -214,7 +233,7 @@ function checkStylesheets(doc, base, locations) {
     try { rules = sheet.cssRules; } catch { throw unfaithful(at, 'did not load from the file'); }
     for (const rule of rules) {
       if (!(rule instanceof win.CSSImportRule)) continue;
-      const url = name(rule.href, at);
+      const url = name(rule.href, importBase(at, base));
       if (rule.styleSheet) walk(rule.styleSheet, url);
       else if (rule.supportsText === null || win.CSS.supports(rule.supportsText)) throw unfaithful(url, 'did not load from the file');
     }
