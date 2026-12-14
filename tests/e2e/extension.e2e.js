@@ -1396,6 +1396,8 @@ test('a custom property both sides set to different values is refused when what 
     all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
     'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
     // the sides are told apart by element: the <style> has the text, so the data: address, of the first link
+    // a registration is a value too: the <style>s register block and the link none, with the link between them
+    '@property': { cid: ['@property --d { syntax: "*"; inherits: true; initial-value: block }', '.t { display: var(--d) }'], links: ['@property --d { syntax: "*"; inherits: true; initial-value: none } .t { display: block }'] },
     'the text of a linked one': { cid: ['.t { --d: none }'], links: ['.t { --d: none }', '.t { --d: block; display: var(--d) }'] },
   };
   const read = {
@@ -1406,6 +1408,7 @@ test('a custom property both sides set to different values is refused when what 
     // one value on both sides, which order cannot change
     'the same text': { cid: ['.t { --d: block; display: var(--d) }'], links: ['.t { --d: block; display: var(--d) }'] },
     'the same value, written otherwise': { cid: ['.t{--d:block}'], links: ['.t { --d:  block !important; display: var(--d) }'] },
+    '@property, the same on both sides': { cid: ['@property --d { syntax: "*"; inherits: true; initial-value: block } .t { display: var(--d) }'], links: ['@property --d { syntax: "*"; inherits: true; initial-value: block }'] },
     // its descriptors set nothing that hides text
     '@position-try': { cid: ['.t { --d: block; position-try-fallbacks: --p }'], links: ['@position-try --p { top: anchor(bottom); margin: var(--d) } .t { --d: 1px }'] },
   };

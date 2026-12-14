@@ -290,7 +290,7 @@ const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\
 /**
  * Why a value that decides whether text shows can come from more than one tie, in the page laid out in `doc`, or
  * undefined: a custom property that both a cid: stylesheet and another stylesheet set, in rules at any depth, to more
- * than one value between them, and that a property in HIDING uses, in a stylesheet or a style attribute: in its value,
+ * than one value between them (a registration with @property counts as a value), and that a property in HIDING uses, in a stylesheet or a style attribute: in its value,
  * through custom properties that it uses in turn, or in a @container query around it. One tie decides the custom
  * property and another the property that uses it, and each reading of readSnapshotText can get one of them wrong; with
  * one value, order cannot change it. A custom function (@function) is not analysed.
@@ -326,6 +326,11 @@ function sharedProperty(doc, cid) {
   const walk = (rules, side, context) => {
     for (const rule of rules) {
       if (win.CSSFunctionRule && rule instanceof win.CSSFunctionRule) { fn ??= rule.name; continue; }
+      if (win.CSSPropertyRule && rule instanceof win.CSSPropertyRule) { // a registration is a value no declaration equals
+        side.add(rule.name);
+        values.set(rule.name, (values.get(rule.name) ?? new Set()).add('@property ' + rule.cssText));
+        continue;
+      }
       if (rule.style) scan(rule.style, side, context); // a style rule, nested or not, and nested declarations
       if (rule.cssRules) walk(rule.cssRules, side, rule instanceof win.CSSContainerRule ? [...context, ...names(rule.conditionText)] : context);
       if (rule.styleSheet) walk(rule.styleSheet.cssRules, side, context); // an @import
@@ -351,6 +356,7 @@ function sharedProperty(doc, cid) {
  * @throws {Error} naming the cause when the file cannot be read faithfully; no frame is then left in `host`
  */
 export async function readSnapshotText(bytes, host) {
+  host.replaceChildren(); // so no frame is left in `host` when an error comes before the first one is made
   const mhtml = parseMhtml(bytes);
   const { html, moved, base, locations, cidAt, linkCount } = selfContainedHtml(mhtml);
   // The document of `page`, laid out in a new frame in `host`, once every stylesheet it uses loaded.
@@ -371,7 +377,8 @@ export async function readSnapshotText(bytes, host) {
   // or content-visibility on the element or an ancestor, and the nearest visibility) is therefore hidden in at least one
   // reading when each of those values comes from one declaration. Refused because one can come from more: a cascade
   // layer that both declare, which is ordered by where it is first declared (sharedLayer), a custom property that both
-  // set to different values and one of those values uses, and a custom function (sharedProperty). Not checked: a
+  // set to different values (registrations with @property count as values) and one of those values uses, and a custom
+  // function (sharedProperty). Not checked: a
   // visibility that inherit or another keyword takes from the parent, a value that revert-layer takes from a lower
   // layer, a rule in a @container query on the size of an element (which other declarations decide), and @keyframes,
   // @font-face and other rules whose last definition wins.
