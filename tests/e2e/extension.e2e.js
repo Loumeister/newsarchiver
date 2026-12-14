@@ -1212,7 +1212,7 @@ test('two saves with one edited sentence: that sentence is a word-level change, 
   expect(await page.innerText('#note')).toBe(NOTE);
   expect(await page.innerText('#version')).toBe(`Extension version ${await page.evaluate(() => chrome.runtime.getManifest().version)}.`);
   const differences = await page.innerText('#differences');
-  for (const part of ['JSON-LD', 'byline', '1280 px', 'live tab']) expect(differences).toContain(part);
+  for (const part of ['JSON-LD', 'byline', '1280 px', 'live tab', 'adoptedStyleSheets']) expect(differences).toContain(part);
   await page.close();
 
   // Without changes the result is only this line.
