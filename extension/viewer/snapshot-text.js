@@ -3,17 +3,18 @@ import { parseMhtml, decodeCss, MAX_BYTES } from '../lib/mhtml.js';
 /** Where the text of a saved file is read: a fixed width, since the file does not say how wide the tab was. */
 export const WIDTH = 1280;
 
-/** The longest page rebuilt from a file, in characters: a file of the largest size that is all images (a third longer
- * as data: addresses) fits; one that repeats a stylesheet or image many times over does not. */
+/** The longest page rebuilt from a file, in characters: a file of the largest size that is all stylesheets (a third
+ * longer as data: addresses) fits; one that imports a stylesheet many times over does not. */
 const MAX_PAGE = 2 * MAX_BYTES;
 
 /** The most @import rules a page's stylesheets may hold in all, each counted once per place it is used: far more than a
  * real page has, and few enough for Chrome to load them in a moment. */
 const MAX_IMPORTS = 1000;
 
-// The page cannot load anything but the data: addresses made here: no request of any kind leaves it, whatever the
-// saved HTML or CSS says.
-const CSP = "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:";
+// The page cannot load anything but the stylesheets made data: addresses here: no request of any kind leaves it,
+// whatever the saved HTML or CSS says. Images are not loaded: the frame is read for its text, and no image decides
+// what shows.
+const CSP = "default-src 'none'; style-src 'unsafe-inline' data:";
 
 const dataUri = (type, bytes) => {
   let bin = '';
@@ -23,6 +24,14 @@ const dataUri = (type, bytes) => {
 const resolve = (href, base) => { try { return new URL(href, base).href; } catch { return href; } };
 const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
 const tooManyImports = () => new Error(`the page's stylesheets import other stylesheets more than ${MAX_IMPORTS} times in all (each use of a stylesheet counts), so it is not read`);
+/** How many @import rules Chrome could read in `text`, at most: each "@import" and each "@\" (an at-keyword written
+ * with an escape), wherever they are. Chrome tries every one, also those the rewrite does not find, before the file is
+ * refused (checkStylesheets), so this bound keeps a file of thousands from holding up the page. */
+const importsIn = text => {
+  let n = 0;
+  for (const _ of text.matchAll(/@(?:import|\\)/gi)) if (++n > MAX_IMPORTS) throw tooManyImports();
+  return n;
+};
 
 // CSS as Chrome tokenizes it (CSS Syntax 3), as far as addresses need it. An escape is a backslash with up to six hex
 // digits and one whitespace, or with any other character (in a string, a newline after it continues the string).
@@ -42,24 +51,26 @@ const CSS_SCAN = new RegExp([
 const BARE_URL = /^[ \t\n\r\f]*([^"'()\\ \t\n\r\f\x00-\x08\x0b\x0e-\x1f\x7f]*)[ \t\n\r\f]*$/;
 
 /**
- * `css` with the address of each @import and url() in it replaced by `replace(address, isImport)`, or kept when that
- * returns null. The text is scanned left to right as Chrome tokenizes it: comments (also one never closed), strings
- * (also one that a newline ends) and escapes are passed over unchanged, so nothing that Chrome reads inside a string or a
- * comment, such as an attribute selector, is ever rewritten. Anything the scan does not recognise keeps its address,
- * which the CSP blocks: a missed @import then makes checkStylesheets refuse the file, and a missed image stays out. That
- * is the case for an @import with no whitespace before its address, a url( after an escape or inside a longer name, a
- * url() with more than its address or a bad url, and an address written with an escape.
+ * `css` with the address of each @import in it replaced by `replace(address)`, or kept when that returns null; every
+ * other url() (an image, an @namespace, a custom property or a style() query) stays as it is. The text is scanned left
+ * to right as Chrome tokenizes it: comments (also one never closed), strings (also one that a newline ends), url tokens
+ * and escapes are passed over unchanged, so nothing that Chrome reads inside a string or a comment, such as an attribute
+ * selector, is ever rewritten. An @import the scan does not recognise keeps its address, which the CSP blocks, so
+ * checkStylesheets refuses the file. That is the case for an @import with no whitespace before its address, a url( after
+ * an escape or inside a longer name, a url() with more than its address or a bad url, and an address written with an
+ * escape.
  */
 export function rewriteAddresses(css, replace) {
   let out = '', done = 0;
   for (const { 0: all, index, groups: g } of css.matchAll(CSS_SCAN)) {
+    if (!g.at) continue;
     let address = null;
     if (g.fnQuote) { if (g.fnClose && g.fnParen) address = g.fnText; }
     else if (g.bare !== undefined) { if (g.bareParen) address = BARE_URL.exec(g.bare)?.[1] ?? null; }
-    else if (g.at && g.strClose) address = g.strText;
-    const uri = address === null || address.includes('\\') ? null : replace(address, Boolean(g.at));
+    else if (g.strClose) address = g.strText;
+    const uri = address === null || address.includes('\\') ? null : replace(address);
     if (uri) {
-      out += css.slice(done, index) + `${g.at ?? ''}url("${uri}")`;
+      out += css.slice(done, index) + `${g.at}url("${uri}")`;
       done = index + all.length;
     }
   }
@@ -69,7 +80,7 @@ export function rewriteAddresses(css, replace) {
 /**
  * The saved page as one self-contained HTML text. Each <link> and @import of a stylesheet stays where it is, with its
  * attributes and conditions, and only its address becomes a data: address of its part in the file, so Chrome itself
- * decides which stylesheets apply, as it did at save time; images that CSS and the page use become data: addresses.
+ * decides which stylesheets apply, as it did at save time. Images keep their saved addresses, which the CSP blocks.
  * Addresses in the page are read against its first <base href>, as Chrome reads them; in a stylesheet, against its own.
  * A stylesheet that is not in the file stops everything, also one Chrome would ignore: the page without it could show
  * text that it hides. Addresses in CSS are found as Chrome reads them (rewriteAddresses); a form of @import that is not
@@ -80,39 +91,33 @@ export function rewriteAddresses(css, replace) {
  *   stylesheets hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
  */
 export function selfContainedHtml({ main, parts }) {
-  const sheets = new Map(), images = new Map(), locations = new Map();
+  // shortcut: what is still changed can change what selectors match in a hand-edited page (a stylesheet link's href
+  // and integrity, another link's href and imagesrcset, the text of a <noscript>, the inserted CSP meta, a removed
+  // meta http-equiv, the template attributes, and an @import address that rewriteAddresses finds where Chrome reads a
+  // string, after a url( written with an escape), revisit if a page saved by the extension is ever read differently
+  // because of it.
+  const sheets = new Map(), locations = new Map();
   // Each length is checked as it grows, so that nothing much over the limit is ever built.
   const within = length => {
-    if (length > MAX_PAGE) throw new Error(`the page rebuilt from the file would be over ${MAX_PAGE / 1048576} MB (it uses a stylesheet or image many times, and each use is a copy), so it is not read`);
+    if (length > MAX_PAGE) throw new Error(`the page rebuilt from the file would be over ${MAX_PAGE / 1048576} MB (it uses a stylesheet many times, and each use is a copy), so it is not read`);
     return length;
   };
 
-  // The data: address of the image at `href`, or null when the file has no image there.
-  const image = (href, base) => {
-    const target = resolve(href, base), part = parts.get(target);
-    if (!part?.type.startsWith('image/')) return null;
-    if (!images.has(target)) images.set(target, dataUri(part.type, part.bytes));
-    return images.get(target);
-  };
-  // CSS text found at `base` with each @import pointing at its part and its url()s at the file's images, and the number
-  // of @import rules in it and in the stylesheets it imports.
+  // CSS text found at `base` with each @import pointing at its part, and the most @import rules Chrome could read in it
+  // and in the stylesheets it imports (importsIn).
   const rewrite = (text, base, depth) => {
     if (depth > 5) throw new Error(`the stylesheet ${base} imports other stylesheets more than 5 levels deep`);
-    let length = text.length, imports = 0;
-    const css = rewriteAddresses(text, (href, isImport) => {
-      let uri;
-      if (isImport) {
-        const child = sheet(href, base, depth + 1);
-        imports += 1 + child.imports;
-        uri = child.uri;
-      } else uri = image(href, base);
-      if (uri) length = within(length + uri.length);
-      return uri;
+    let length = text.length, imports = importsIn(text);
+    const css = rewriteAddresses(text, href => {
+      const child = sheet(href, base, depth + 1);
+      imports += child.imports;
+      length = within(length + child.uri.length);
+      return child.uri;
     });
     return { css, imports };
   };
-  // The data: address of the stylesheet at `href`, in UTF-8, and its number of @import rules (see rewrite), made once
-  // for each address and depth (a page can import one stylesheet many times).
+  // The data: address of the stylesheet at `href`, in UTF-8, and the most @import rules Chrome could read in it (see
+  // rewrite), made once for each address and depth (a page can import one stylesheet many times).
   const sheet = (href, base, depth) => {
     const target = resolve(href, base), key = `${depth} ${target}`, part = parts.get(target);
     if (sheets.has(key)) return sheets.get(key);
@@ -131,16 +136,16 @@ export function selfContainedHtml({ main, parts }) {
   };
   // Chrome parses a <style> with very many @import rules slowly, also in the inert parse below, so they are counted
   // in the text first.
-  let written = 0;
-  for (const _ of main.html.matchAll(/@import/gi)) if (++written > MAX_IMPORTS) throw tooManyImports();
+  importsIn(main.html);
 
   // At save time scripting was on, so a <noscript> held only text, never shown. DOMParser parses with scripting off,
   // where that text is markup that can even end up outside the element; <noframes> holds raw text either way, so it
-  // stands in for <noscript> and is then removed. A page with its own <noframes> could end one early, so it is refused.
+  // stands in for <noscript> and then becomes an empty <noscript> in its place. A page with its own <noframes> could
+  // end one early, so it is refused.
   const html = main.html.replace(/<(\/?)noscript(?=[\t\n\f\r />])/gi, '<$1noframes');
   if (html !== main.html && /<\/?noframes[\t\n\f\r />]/i.test(main.html)) throw new Error('the page has both <noscript> and <noframes>, so what it hides cannot be told apart safely');
   const doc = new DOMParser().parseFromString(html, 'text/html'); // inert: nothing in it loads or runs
-  doc.querySelectorAll('noframes').forEach(n => n.remove());
+  doc.querySelectorAll('noframes').forEach(n => n.replaceWith(doc.createElement('noscript')));
   // Chrome saves each shadow root as an inert <template shadowmode> in its host. The shadow root decided which of the
   // host's own text showed, with styles the file may not hold (adoptedStyleSheets), so a host with text is refused, and
   // no template becomes a shadow root here; a template's own content is never read.
@@ -164,21 +169,17 @@ export function selfContainedHtml({ main, parts }) {
       length = within(length + href.length);
       link.setAttribute('href', href);
       link.removeAttribute('integrity'); // checked at save time against the bytes served, which the file does not hold
-    } else link.remove();
+    } else {
+      // kept in its place, for the selectors that match next to it, without what it loads
+      link.removeAttribute('href');
+      link.removeAttribute('imagesrcset');
+    }
   }
   for (const style of doc.querySelectorAll('style')) {
     const { css, imports: n } = rewrite(style.textContent, base, 0);
     countImports(n);
     length = within(length + css.length - style.textContent.length);
     style.textContent = css;
-  }
-  for (const img of doc.querySelectorAll('img[src]')) {
-    const uri = image(img.getAttribute('src'), base);
-    if (uri) {
-      length = within(length + uri.length);
-      img.setAttribute('src', uri);
-    } else img.removeAttribute('src');
-    img.removeAttribute('srcset');
   }
   doc.querySelectorAll('meta[http-equiv]').forEach(m => m.remove()); // the file's own refresh or policy; ours follows
   const meta = doc.createElement('meta');

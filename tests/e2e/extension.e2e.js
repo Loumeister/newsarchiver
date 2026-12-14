@@ -1280,9 +1280,12 @@ test('a stylesheet that is not in the file stops the reading, and hidden text ne
 // read hides it in a way that a stylesheet Chrome ignores, an @import condition, a <noscript>, an @charset, a decoy
 // part at the address without the page's <base href> or a rewrite of an address that Chrome reads inside a CSS string
 // (after a comment, an escaped quote or a string that a newline ends) could undo, or keeps it in a shadow root, whose
-// text is not article text. The import-* ones that are refused hide it with a stylesheet imported in a form that Chrome
-// reads but the rewrite of addresses does not, or import it 25 or 10 times a level, or 3000 times in one <style> in
-// that form (import-many, refused by its count before the page is parsed); shadow-hosts hides it with shadow roots.
+// text is not article text; or with a selector that a rewrite of an image address could undo (an @namespace, a style()
+// query, an img src) or that matches next to a <noscript> or a <link> (sibling-selectors, twice). The import-* ones
+// that are refused hide it with a stylesheet imported in a form that Chrome reads but the rewrite of addresses does
+// not, or import it 25 or 10 times a level, or 3000 times in one <style> in that form (import-many, refused by its
+// count before the page is parsed) or 1001 times written with an escape in a linked stylesheet (import-escaped-many,
+// refused by its count before the page is laid out); shadow-hosts hides it with shadow roots.
 const CRAFTED = path.join(__dirname, '../fixtures/mhtml/crafted');
 const marker = name => `HIDDEN${name.replace(/\W/g, '').toUpperCase()}`;
 
@@ -1290,7 +1293,8 @@ test('text a hand-made file hides never shows, and a file that cannot be read fa
   const fixture = name => ({ name, file: path.join(CRAFTED, `${name}.mhtml`), hidden: marker(name) });
   const read = ['alternate-stylesheet', 'disabled-link', 'link-type', 'late-import', 'import-supports', 'import-layer',
     'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import', 'shadow-no-light-text',
-    'string-url', 'string-url-single', 'string-import', 'comment-quote', 'escaped-quote', 'bad-string'].map(fixture);
+    'string-url', 'string-url-single', 'string-import', 'comment-quote', 'escaped-quote', 'bad-string', 'namespace-url',
+    'namespace-default', 'namespace-linked', 'style-query-url', 'style-query-two-urls', 'img-src', 'sibling-selectors'].map(fixture);
   // A stylesheet of 3 MB, over the 2 MB that Chrome allows some URLs, still applies from its data: address.
   const big = { ...fixture('charset-utf16'), name: 'big-stylesheet' };
   big.file = craft(big.file, 'big-stylesheet.mhtml', t => t.replace('@charset "utf-16";', '.pad { color: red }\n'.repeat(160000)));
@@ -1301,8 +1305,8 @@ test('text a hand-made file hides never shows, and a file that cannot be read fa
     'address-not-url': 'the address it was saved from (not a url) is not a URL',
     ...Object.fromEntries(['import-escaped', 'import-escaped-url', 'import-no-space', 'import-comment', 'import-in-linked-sheet'].map(name =>
       [name, 'the stylesheet http://127.0.0.1:1/a.css did not load from the file, so the page cannot be read faithfully (text it hides could show)'])),
-    'import-fan-out': 'the page rebuilt from the file would be over 128 MB (it uses a stylesheet or image many times, and each use is a copy), so it is not read',
-    ...Object.fromEntries(['import-wide', 'import-many'].map(name =>
+    'import-fan-out': 'the page rebuilt from the file would be over 128 MB (it uses a stylesheet many times, and each use is a copy), so it is not read',
+    ...Object.fromEntries(['import-wide', 'import-many', 'import-escaped-many'].map(name =>
       [name, "the page's stylesheets import other stylesheets more than 1000 times in all (each use of a stylesheet counts), so it is not read"])),
     'shadow-hosts': 'the page has text inside an element with a shadow root (<news-open>), which decided what of that text showed and is not kept in the file, so text it hides could show',
   };
@@ -1352,7 +1356,7 @@ test('a hand-edited file with scripts, images, frames and forms makes no request
   expect(await frame.getAttribute('sandbox')).toBe('allow-same-origin');
   const first = await frame.evaluate(f => { const m = f.contentDocument.head.firstElementChild; return [m.localName, m.httpEquiv, m.content, f.contentWindow.__ran]; });
   expect(first.slice(0, 2)).toEqual(['meta', 'Content-Security-Policy']);
-  expect(first[2]).toBe("default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:");
+  expect(first[2]).toBe("default-src 'none'; style-src 'unsafe-inline' data:");
   expect(first[3]).toBeUndefined();
   expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
   await page.close();
