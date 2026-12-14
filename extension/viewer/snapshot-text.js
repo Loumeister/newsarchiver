@@ -281,9 +281,11 @@ function sharedLayer(doc, cid) {
   return [...sides[0]].find(name => sides[1].has(name));
 }
 
-// What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle), and `all`, the one shorthand
-// that sets them: not every Chrome gives the var() of `all: var(--x)` back as their value.
-const HIDING = ['display', 'visibility', 'opacity', 'content-visibility', 'all'];
+// What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle), `all`, the one shorthand
+// that sets them (not every Chrome gives the var() of `all: var(--x)` back as their value), and the animation, whose
+// keyframes can set opacity or visibility for good: its shorthand here, and each of its longhands (animation-name,
+// animation-fill-mode, animation-duration and the rest) as the declaration lists them.
+const HIDING = ['display', 'visibility', 'opacity', 'content-visibility', 'all', 'animation'];
 // A --name in CSS text, escapes after the two hyphens included (two hyphens written as escapes are not found, which
 // only a hand-made stylesheet does): a custom property that a value, a fallback or a style() query uses.
 const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])*/gi;
@@ -320,7 +322,8 @@ function sharedProperty(doc, cid) {
       if (!uses.has(name)) uses.set(name, []);
       uses.get(name).push(...names(value), ...context);
     }
-    for (const property of HIDING) {
+    const longhands = [...style].filter(name => typeof name === 'string' && name.startsWith('animation-'));
+    for (const property of [...HIDING, ...longhands]) {
       const value = style.getPropertyValue(property);
       if (value) [...names(value), ...context].forEach(name => used.add(name));
     }
@@ -381,10 +384,11 @@ export async function readSnapshotText(bytes, host) {
   // together are not covered, such as opacity: 0 with a display that is not contents (article.js does not check the
   // visibility of display: contents). Refused because a value can then come from more than one declaration: a cascade
   // layer that both declare, which is ordered by where it is first declared (sharedLayer), a custom property that both
-  // set to different values (registrations with @property count as values) and one of those values uses, and a custom
-  // function (sharedProperty). Not checked: a visibility that inherit or another keyword takes from the parent, a value
-  // that revert-layer takes from a lower layer, a rule in a @container query on the size of an element (which other
-  // declarations decide), and @keyframes, @font-face and other rules whose last definition wins.
+  // set to different values (registrations with @property count as values) and one of those values, or an animation
+  // (any animation property), uses, and a custom function (sharedProperty). Not checked: a visibility that inherit or
+  // another keyword takes from the parent, a value that revert-layer takes from a lower layer, a rule in a @container
+  // query on the size of an element (which other declarations decide), and @keyframes, @font-face and other rules whose
+  // last definition wins.
   const refuse = cause => {
     throw new Error(`Chrome's file does not keep where the page's <style> elements were, and ${cause}, so it is not read (text it hides could show)`);
   };
