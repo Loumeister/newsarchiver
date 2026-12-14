@@ -1395,9 +1395,9 @@ test('a custom property both sides set to different values is refused when what 
     escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
     all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
     'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
-    // the sides are told apart by element: the <style> has the text, so the data: address, of the first link
     // a registration is a value too: the <style>s register block and the link none, with the link between them
     '@property': { cid: ['@property --d { syntax: "*"; inherits: true; initial-value: block }', '.t { display: var(--d) }'], links: ['@property --d { syntax: "*"; inherits: true; initial-value: none } .t { display: block }'] },
+    // the sides are told apart by element: the <style> has the text, so the data: address, of the first link
     'the text of a linked one': { cid: ['.t { --d: none }'], links: ['.t { --d: none }', '.t { --d: block; display: var(--d) }'] },
   };
   const read = {

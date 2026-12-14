@@ -284,7 +284,8 @@ function sharedLayer(doc, cid) {
 // What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle). Their values in a declaration
 // are also given when `all` sets them, the one shorthand that does.
 const HIDING = ['display', 'visibility', 'opacity', 'content-visibility'];
-// A --name in CSS text, escapes and all: a custom property that a value, a fallback or a style() query uses.
+// A --name in CSS text, escapes after the two hyphens included (two hyphens written as escapes are not found, which
+// only a hand-made stylesheet does): a custom property that a value, a fallback or a style() query uses.
 const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])*/gi;
 
 /**
@@ -374,9 +375,11 @@ export async function readSnapshotText(bytes, host) {
   };
   // Order decides only between declarations of equal precedence, the last one winning, and the file keeps the <style>s
   // and the <link>s each in their own order. So in the page's real order each such tie went to the last <link> or the
-  // last <style> that took part, which is what one of these two readings gives. What article.js asks (display, opacity
-  // or content-visibility on the element or an ancestor, and the nearest visibility) is therefore hidden in at least one
-  // reading when each of those values comes from one declaration. Refused because one can come from more: a cascade
+  // last <style> that took part, which is what one of these two readings gives. Each value article.js asks (display,
+  // opacity or content-visibility on the element or an ancestor, and the nearest visibility) therefore hides the text
+  // in at least one reading when it comes from one declaration and hides it on its own. Two values that hide it only
+  // together are not covered, such as opacity: 0 with a display that is not contents (article.js does not check the
+  // visibility of display: contents). Refused because a value can then come from more than one declaration: a cascade
   // layer that both declare, which is ordered by where it is first declared (sharedLayer), a custom property that both
   // set to different values (registrations with @property count as values) and one of those values uses, and a custom
   // function (sharedProperty). Not checked: a visibility that inherit or another keyword takes from the parent, a value
