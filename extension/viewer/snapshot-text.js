@@ -106,10 +106,11 @@ export function rewriteAddresses(css, replace) {
  * everything, also one Chrome would ignore: the page without it could show text that it hides. Addresses in CSS are
  * found as Chrome reads them (rewriteAddresses); a form of @import that is not rewritten keeps its address, which the
  * CSP blocks, and the frame is checked for that after it loads (checkStylesheets).
- * @returns {{ html: string, moved: string|null, base: string, locations: Map<string, string>, cidAt: number[] }}
+ * @returns {{ html: string, moved: string|null, base: string, locations: Map<string, string>, cidAt: number[], linkCount: number }}
  *   `moved` is null when the page has no cid: stylesheet link or no other one; `base` is the page's base URL,
- *   `locations` gives the address in the file of each stylesheet data: address, and `cidAt` the place of each cid: link
+ *   `locations` gives the address in the file of each stylesheet data: address, `cidAt` the place of each cid: link
  *   among the stylesheet links of `html` (two stylesheets can have one data: address, so that does not tell them apart)
+ *   and `linkCount` the number of those links
  * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its HTML or its
  *   stylesheets hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
  */
@@ -218,9 +219,10 @@ export function selfContainedHtml({ main, parts }) {
   doc.head.prepend(meta);
   const serialize = () => (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML;
   const saved = serialize();
-  if (!cidLinks.length || !otherLinks.length) return { html: saved, moved: null, base, locations, cidAt };
+  const linkCount = cidLinks.length + otherLinks.length;
+  if (!cidLinks.length || !otherLinks.length) return { html: saved, moved: null, base, locations, cidAt, linkCount };
   otherLinks.at(-1).after(...cidLinks);
-  return { html: saved, moved: serialize(), base, locations, cidAt };
+  return { html: saved, moved: serialize(), base, locations, cidAt, linkCount };
 }
 
 /**
@@ -350,7 +352,7 @@ function sharedProperty(doc, cid) {
  */
 export async function readSnapshotText(bytes, host) {
   const mhtml = parseMhtml(bytes);
-  const { html, moved, base, locations, cidAt } = selfContainedHtml(mhtml);
+  const { html, moved, base, locations, cidAt, linkCount } = selfContainedHtml(mhtml);
   // The document of `page`, laid out in a new frame in `host`, once every stylesheet it uses loaded.
   const read = async page => {
     const frame = document.createElement('iframe');
@@ -382,6 +384,8 @@ export async function readSnapshotText(bytes, host) {
     if (moved) {
       // the cid: links, by their places among the stylesheet links of the page as saved
       const links = [...doc.querySelectorAll('link[rel]')].filter(link => STYLESHEET.test(link.getAttribute('rel')));
+      // those places hold only if the frame parsed the page into the links that the file's own parse found
+      if (links.length !== linkCount) refuse(`which of its ${linkCount} stylesheet links were <style> elements cannot be told in the page laid out, which has ${links.length}`);
       const cid = new Set(cidAt.map(i => links[i]));
       const layer = sharedLayer(doc, cid);
       if (layer) refuse(`the order of the cascade layer ${layer}, which both they and its linked stylesheets declare, depends on it`);

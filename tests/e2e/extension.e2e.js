@@ -1371,11 +1371,11 @@ test('a page whose hidden text depends on a custom property that its <style>s an
 
 // Hand-made files with cid: stylesheets (the <style>s) and linked ones, read by readSnapshotText in the compare page.
 test('a custom property both sides set to different values is refused when what hides text uses it, in any way, and only then, as is a custom function, and no frame is left', async () => {
-  const file = ({ cid, links, attr = '', parts = {} }) => {
+  const file = ({ cid, links, attr = '', parts = {}, body = '' }) => {
     const at = 'http://127.0.0.1:1/article';
     const all = [
       ['text/html', at, `<!DOCTYPE html><html><head><title>Harbour board approves the new pier budget</title>${cid.map((_, i) => `<link rel="stylesheet" href="cid:s${i}">`).join('')}${links.map((_, i) => `<link rel="stylesheet" href="l${i}.css">`).join('')}</head>`
-        + `<body><article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t" style="${attr}">${sentence('VARHIDDEN')}</p></article></body></html>`],
+        + `<body><article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t" style="${attr}">${sentence('VARHIDDEN')}</p></article>${body}</body></html>`],
       ...cid.map((css, i) => ['text/css', `cid:s${i}`, css]),
       ...links.map((css, i) => ['text/css', `http://127.0.0.1:1/l${i}.css`, css]),
       ...Object.entries(parts).map(([address, css]) => ['text/css', address, css]),
@@ -1411,9 +1411,12 @@ test('a custom property both sides set to different values is refused when what 
   };
   // a custom function is not analysed
   const fn = { '@function': { cid: ['@function --f() { result: none }'], links: ['.t { display: --f() }'] } };
+  // The file's parse puts the last <link> in a <style>, as text; its serialization nests the second <form>, which the
+  // frame's parse drops, so there the <style> is MathML and the <link> a stylesheet link.
+  const reparsed = { reparsed: { cid: ['.u { color: red }'], links: ['.t { display: block }'], body: '<form><math><mtext></form><form><mglyph><style></math><link rel="stylesheet" href="data:text/css,.u{color:blue}">' } };
   const page = await context.newPage();
   await page.goto(compareUrl());
-  const files = Object.fromEntries(Object.entries({ ...refused, ...read, ...fn }).map(([name, c]) => [name, file(c)]));
+  const files = Object.fromEntries(Object.entries({ ...refused, ...read, ...fn, ...reparsed }).map(([name, c]) => [name, file(c)]));
   // each result is the error or null, and the number of frames then left in the host
   const results = await page.evaluate(async files => {
     const { readSnapshotText } = await import(chrome.runtime.getURL('viewer/snapshot-text.js'));
@@ -1431,6 +1434,7 @@ test('a custom property both sides set to different values is refused when what 
     ...Object.fromEntries(Object.keys(refused).map(name => [name, [cause, 0]])),
     ...Object.fromEntries(Object.keys(read).map(name => [name, [null, 1]])),
     '@function': [`${lost} its stylesheets define the custom function --f, whose result can depend on it and is not checked, so it is not read (text it hides could show)`, 0],
+    reparsed: [`${lost} which of its 2 stylesheet links were <style> elements cannot be told in the page laid out, which has 3, so it is not read (text it hides could show)`, 0],
   });
   await page.close();
 });
