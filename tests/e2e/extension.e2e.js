@@ -1277,17 +1277,20 @@ test('a stylesheet that is not in the file stops the reading, and hidden text ne
 });
 
 // Hand-made files (tests/fixtures/mhtml/crafted) whose page hides the sentence with HIDDEN<NAME> in it. Each one that is
-// read hides it in a way that a stylesheet Chrome ignores, an @import condition, a <noscript>, an @charset or a decoy
-// part at the address without the page's <base href> could undo, or keeps it in a shadow root, whose text is not
-// article text. The import-* ones that are refused hide it with a stylesheet imported in a form that Chrome reads but
-// the rewrite of addresses does not, or import it 25 or 10 times a level; shadow-hosts hides it with shadow roots.
+// read hides it in a way that a stylesheet Chrome ignores, an @import condition, a <noscript>, an @charset, a decoy
+// part at the address without the page's <base href> or a rewrite of an address that Chrome reads inside a CSS string
+// (after a comment, an escaped quote or a string that a newline ends) could undo, or keeps it in a shadow root, whose
+// text is not article text. The import-* ones that are refused hide it with a stylesheet imported in a form that Chrome
+// reads but the rewrite of addresses does not, or import it 25 or 10 times a level; shadow-hosts hides it with shadow
+// roots.
 const CRAFTED = path.join(__dirname, '../fixtures/mhtml/crafted');
 const marker = name => `HIDDEN${name.replace(/\W/g, '').toUpperCase()}`;
 
 test('text a hand-made file hides never shows, and a file that cannot be read faithfully is refused by name', async () => {
   const fixture = name => ({ name, file: path.join(CRAFTED, `${name}.mhtml`), hidden: marker(name) });
   const read = ['alternate-stylesheet', 'disabled-link', 'link-type', 'late-import', 'import-supports', 'import-layer',
-    'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import', 'shadow-no-light-text'].map(fixture);
+    'noscript-link', 'noscript-escape', 'charset-utf16', 'integrity', 'base-link', 'base-import', 'shadow-no-light-text',
+    'string-url', 'string-url-single', 'string-import', 'comment-quote', 'escaped-quote', 'bad-string'].map(fixture);
   // A stylesheet of 3 MB, over the 2 MB that Chrome allows some URLs, still applies from its data: address.
   const big = { ...fixture('charset-utf16'), name: 'big-stylesheet' };
   big.file = craft(big.file, 'big-stylesheet.mhtml', t => t.replace('@charset "utf-16";', '.pad { color: red }\n'.repeat(160000)));

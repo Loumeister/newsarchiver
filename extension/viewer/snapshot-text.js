@@ -23,16 +23,56 @@ const dataUri = (type, bytes) => {
 const resolve = (href, base) => { try { return new URL(href, base).href; } catch { return href; } };
 const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
 
+// CSS as Chrome tokenizes it (CSS Syntax 3), as far as addresses need it. An escape is a backslash with up to six hex
+// digits and one whitespace, or with any other character (in a string, a newline after it continues the string).
+const WS = String.raw`[ \t\n\r\f]`;
+const ESCAPE = String.raw`\\(?:[0-9a-f]{1,6}(?:\r\n|${WS})?|\r\n|[^]|$)`;
+// A string in group `${q}Quote`: it ends at that quote (`${q}Close`), before a newline (a bad string) or at the end.
+const string = q => String.raw`(?<${q}Quote>["'])(?<${q}Text>(?:(?!\k<${q}Quote>)[^\\\n\r\f]|${ESCAPE})*)(?<${q}Close>\k<${q}Quote>)?`;
+const CSS_SCAN = new RegExp([
+  String.raw`/\*[^]*?(?:\*/|$)`, // a comment, also one never closed
+  ESCAPE, // in code, so that an escaped quote does not start a string
+  String.raw`(?<at>@import${WS}+)?(?:${string('str')}` // a string, after @import or not
+    // url( that starts a name (not after a name character, an escape, # or @): with a string, or a url token, bad or not
+    + String.raw`|(?<![\w\x00\x80-\uffff\\#@-]|\\[0-9a-f]{1,6}(?:\r\n|${WS}))url\((?:${WS}*${string('fn')}(?<fnParen>${WS}*\))?`
+    + String.raw`|(?!${WS}*["'])(?<bare>(?:[^)\\]|\\[^]|\\$)*)(?<bareParen>\)?)))`,
+].join('|'), 'gi');
+// A url token that is not a bad url: its address, between optional whitespace.
+const BARE_URL = /^[ \t\n\r\f]*([^"'()\\ \t\n\r\f\x00-\x08\x0b\x0e-\x1f\x7f]*)[ \t\n\r\f]*$/;
+
+/**
+ * `css` with the address of each @import and url() in it replaced by `replace(address, isImport)`, or kept when that
+ * returns null. The text is scanned left to right as Chrome tokenizes it: comments (also one never closed), strings
+ * (also one that a newline ends) and escapes are passed over unchanged, so nothing that Chrome reads inside a string or a
+ * comment, such as an attribute selector, is ever rewritten. Anything the scan does not recognise keeps its address,
+ * which the CSP blocks: a missed @import then makes checkStylesheets refuse the file, and a missed image stays out. That
+ * is the case for an @import with no whitespace before its address, a url( after an escape or inside a longer name, a
+ * url() with more than its address or a bad url, and an address written with an escape.
+ */
+export function rewriteAddresses(css, replace) {
+  let out = '', done = 0;
+  for (const { 0: all, index, groups: g } of css.matchAll(CSS_SCAN)) {
+    let address = null;
+    if (g.fnQuote) { if (g.fnClose && g.fnParen) address = g.fnText; }
+    else if (g.bare !== undefined) { if (g.bareParen) address = BARE_URL.exec(g.bare)?.[1] ?? null; }
+    else if (g.at && g.strClose) address = g.strText;
+    const uri = address === null || address.includes('\\') ? null : replace(address, Boolean(g.at));
+    if (uri) {
+      out += css.slice(done, index) + `${g.at ?? ''}url("${uri}")`;
+      done = index + all.length;
+    }
+  }
+  return out + css.slice(done);
+}
+
 /**
  * The saved page as one self-contained HTML text. Each <link> and @import of a stylesheet stays where it is, with its
  * attributes and conditions, and only its address becomes a data: address of its part in the file, so Chrome itself
  * decides which stylesheets apply, as it did at save time; images that CSS and the page use become data: addresses.
  * Addresses in the page are read against its first <base href>, as Chrome reads them; in a stylesheet, against its own.
  * A stylesheet that is not in the file stops everything, also one Chrome would ignore: the page without it could show
- * text that it hides. A form of @import that is not rewritten here keeps its address, which the CSP blocks; the frame
- * is checked for that after it loads (checkStylesheets).
- * shortcut: url() and @import inside CSS comments or strings are rewritten too (harmless: only the CSS that is read
- * changes; one that is not in the file stops the reading like any other).
+ * text that it hides. Addresses in CSS are found as Chrome reads them (rewriteAddresses); a form of @import that is not
+ * rewritten keeps its address, which the CSP blocks, and the frame is checked for that after it loads (checkStylesheets).
  * @returns {{ html: string, base: string, locations: Map<string, string> }} `base` is the page's base URL and
  *   `locations` gives the address in the file of each stylesheet data: address
  * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its stylesheets
@@ -58,18 +98,15 @@ export function selfContainedHtml({ main, parts }) {
   const rewrite = (text, base, depth) => {
     if (depth > 5) throw new Error(`the stylesheet ${base} imports other stylesheets more than 5 levels deep`);
     let length = text.length, imports = 0;
-    const css = text.replace(/(@import\s+)(?:url\(\s*(["']?)(.*?)\2\s*\)|(["'])(.*?)\4)|url\(\s*(["']?)(.*?)\6\s*\)/gi, (all, at, _q2, u1, _q4, u2, _q6, u3) => {
-      let out = all; // anything else is blocked by the CSP
-      if (u3 === undefined) {
-        const child = sheet(u1 ?? u2, base, depth + 1);
+    const css = rewriteAddresses(text, (href, isImport) => {
+      let uri;
+      if (isImport) {
+        const child = sheet(href, base, depth + 1);
         imports += 1 + child.imports;
-        out = `${at}url("${child.uri}")`;
-      } else {
-        const uri = image(u3, base);
-        if (uri) out = `url("${uri}")`;
-      }
-      length = within(length + out.length - all.length);
-      return out;
+        uri = child.uri;
+      } else uri = image(href, base);
+      if (uri) length = within(length + uri.length);
+      return uri;
     });
     return { css, imports };
   };
