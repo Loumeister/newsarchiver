@@ -22,6 +22,8 @@ const dataUri = (type, bytes) => {
   return `data:${type};base64,${btoa(bin)}`;
 };
 const resolve = (href, base) => { try { return new URL(href, base).href; } catch { return href; } };
+// The rel of a stylesheet <link>: selfContainedHtml and readSnapshotText find the same stylesheet links with it.
+const STYLESHEET = /(^|\s)stylesheet(\s|$)/i;
 // A data: address can be long: its start names it well enough.
 const unfaithful = (url, why) => new Error(`the stylesheet ${url.startsWith('data:') && url.length > 60 ? `${url.slice(0, 60)}…` : url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
 /** The address that the @import rules of the stylesheet at `at` are read against. A cid: part is a <style> element (or a
@@ -104,9 +106,10 @@ export function rewriteAddresses(css, replace) {
  * everything, also one Chrome would ignore: the page without it could show text that it hides. Addresses in CSS are
  * found as Chrome reads them (rewriteAddresses); a form of @import that is not rewritten keeps its address, which the
  * CSP blocks, and the frame is checked for that after it loads (checkStylesheets).
- * @returns {{ html: string, moved: string|null, base: string, locations: Map<string, string> }} `moved` is null when
- *   the page has no cid: stylesheet link or no other one; `base` is the page's base URL and `locations` gives the
- *   address in the file of each stylesheet data: address
+ * @returns {{ html: string, moved: string|null, base: string, locations: Map<string, string>, cidAt: number[] }}
+ *   `moved` is null when the page has no cid: stylesheet link or no other one; `base` is the page's base URL,
+ *   `locations` gives the address in the file of each stylesheet data: address, and `cidAt` the place of each cid: link
+ *   among the stylesheet links of `html` (two stylesheets can have one data: address, so that does not tell them apart)
  * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its HTML or its
  *   stylesheets hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
  */
@@ -184,10 +187,12 @@ export function selfContainedHtml({ main, parts }) {
   let base = main.location;
   try { if (baseElement) base = new URL(baseElement.getAttribute('href'), main.location).href; } catch { /* Chrome keeps the page's address */ }
   let length = main.html.length;
-  const cidLinks = [], otherLinks = [];
+  const cidLinks = [], otherLinks = [], cidAt = [];
   for (const link of doc.querySelectorAll('link[rel]')) {
-    if (/(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel'))) {
-      (resolve(link.getAttribute('href') || '', base).startsWith('cid:') ? cidLinks : otherLinks).push(link);
+    if (STYLESHEET.test(link.getAttribute('rel'))) {
+      const cid = resolve(link.getAttribute('href') || '', base).startsWith('cid:');
+      if (cid) cidAt.push(cidLinks.length + otherLinks.length);
+      (cid ? cidLinks : otherLinks).push(link);
       const { uri: href, imports: n } = sheet(link.getAttribute('href') || '', base, 0);
       countImports(n);
       if (!href) continue;
@@ -213,9 +218,9 @@ export function selfContainedHtml({ main, parts }) {
   doc.head.prepend(meta);
   const serialize = () => (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML;
   const saved = serialize();
-  if (!cidLinks.length || !otherLinks.length) return { html: saved, moved: null, base, locations };
+  if (!cidLinks.length || !otherLinks.length) return { html: saved, moved: null, base, locations, cidAt };
   otherLinks.at(-1).after(...cidLinks);
-  return { html: saved, moved: serialize(), base, locations };
+  return { html: saved, moved: serialize(), base, locations, cidAt };
 }
 
 /**
@@ -256,8 +261,9 @@ function checkStylesheets(doc, base, locations) {
  * page laid out in `doc` declare, by its outermost name, or undefined. Layers are ordered by where each is first
  * declared, so the place of such a layer can differ from both readings of readSnapshotText; a layer declared on one side
  * only keeps its place among that side's, and anonymous layers are each their own.
+ * @param {Set<Element>} cid the elements of the cid: stylesheets in `doc`; a stylesheet one imports is on its side
  */
-function sharedLayer(doc, locations) {
+function sharedLayer(doc, cid) {
   const win = doc.defaultView, sides = [new Set(), new Set()];
   const walk = (rules, names) => {
     for (const rule of rules) {
@@ -269,8 +275,56 @@ function sharedLayer(doc, locations) {
       else if (rule.cssRules) walk(rule.cssRules, names); // @media, @supports, a nested style rule and the like
     }
   };
-  for (const sheet of doc.styleSheets) walk(sheet.cssRules, sides[locations.get(sheet.href)?.startsWith('cid:') ? 0 : 1]);
+  for (const sheet of doc.styleSheets) walk(sheet.cssRules, sides[cid.has(sheet.ownerNode) ? 0 : 1]);
   return [...sides[0]].find(name => sides[1].has(name));
+}
+
+// What article.js asks of an element and its ancestors (checkVisibility, getComputedStyle). Their values in a declaration
+// are also given when `all` sets them, the one shorthand that does.
+const HIDING = ['display', 'visibility', 'opacity', 'content-visibility'];
+// A --name in CSS text, escapes and all: a custom property that a value, a fallback or a style() query uses.
+const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-f])*/gi;
+
+/**
+ * A custom property that both a cid: stylesheet and another stylesheet of the page laid out in `doc` set, in a rule at any
+ * depth, and that a property in HIDING uses, in a stylesheet or a style attribute: in its value, through custom
+ * properties that it uses in turn, or in a @container query around it; or undefined. One tie decides the custom
+ * property and another the property that uses it, and each reading of readSnapshotText can get one of them wrong.
+ * @param {Set<Element>} cid as for sharedLayer
+ */
+function sharedProperty(doc, cid) {
+  const win = doc.defaultView, sides = [new Set(), new Set()], uses = new Map(), used = new Set();
+  const probe = doc.createElement('i').style;
+  // Chrome gives a declared name without escapes and a used one as written, so Chrome takes the escapes out of the latter.
+  const names = text => [...text.matchAll(CUSTOM_NAME)].map(([name]) => {
+    if (!name.includes('\\')) return name;
+    probe.cssText = `${name}: 0`;
+    return probe[0] ?? name;
+  });
+  // `context` holds the names that the @container queries around the declarations use.
+  const scan = (style, side, context) => {
+    for (const name of style) {
+      if (!name.startsWith('--')) continue;
+      side?.add(name);
+      if (!uses.has(name)) uses.set(name, []);
+      uses.get(name).push(...names(style.getPropertyValue(name)), ...context);
+    }
+    for (const property of HIDING) {
+      const value = style.getPropertyValue(property);
+      if (value) [...names(value), ...context].forEach(name => used.add(name));
+    }
+  };
+  const walk = (rules, side, context) => {
+    for (const rule of rules) {
+      if (rule.style) scan(rule.style, side, context); // a style rule, nested or not, and nested declarations
+      if (rule.cssRules) walk(rule.cssRules, side, rule instanceof win.CSSContainerRule ? [...context, ...names(rule.conditionText)] : context);
+      if (rule.styleSheet) walk(rule.styleSheet.cssRules, side, context); // an @import
+    }
+  };
+  for (const sheet of doc.styleSheets) walk(sheet.cssRules, sides[cid.has(sheet.ownerNode) ? 0 : 1], []);
+  for (const element of doc.querySelectorAll('[style]')) scan(element.style, null, []);
+  for (const name of used) uses.get(name)?.forEach(n => used.add(n)); // a Set's loop also visits what it adds
+  return [...used].find(name => sides[0].has(name) && sides[1].has(name));
 }
 
 /**
@@ -286,7 +340,7 @@ function sharedLayer(doc, locations) {
  */
 export async function readSnapshotText(bytes, host) {
   const mhtml = parseMhtml(bytes);
-  const { html, moved, base, locations } = selfContainedHtml(mhtml);
+  const { html, moved, base, locations, cidAt } = selfContainedHtml(mhtml);
   // The document of `page`, laid out in a new frame in `host`, once every stylesheet it uses loaded.
   const read = async page => {
     const frame = document.createElement('iframe');
@@ -305,23 +359,31 @@ export async function readSnapshotText(bytes, host) {
     return frame.contentDocument;
   };
   // Order decides only between declarations of equal precedence, the last one winning, and the file keeps the <style>s
-  // and the <link>s each in their own order. So in the page's real order every such tie went to the last <link> or the
-  // last <style> that took part, which is what one of these two readings gives. What article.js asks (display, opacity or
-  // content-visibility on the element or an ancestor, and the nearest visibility) each comes from one such winner, so
-  // text hidden at save time is hidden in at least one of them. Cascade layers are ordered by where each is first declared, which only holds for a layer
-  // declared by the <style>s or by the <link>s, not by both (sharedLayer).
+  // and the <link>s each in their own order. So in the page's real order each such tie went to the last <link> or the
+  // last <style> that took part, which is what one of these two readings gives. What article.js asks (display, opacity
+  // or content-visibility on the element or an ancestor, and the nearest visibility) is therefore hidden in at least one
+  // reading when each of those values comes from one declaration. Refused because one can come from more: a cascade
+  // layer that both declare, which is ordered by where it is first declared (sharedLayer), and a custom property that
+  // both set and one of those values uses (sharedProperty). Not checked: a visibility that inherit or another keyword
+  // takes from the parent, a value that revert-layer takes from a lower layer, a rule in a @container query on the size
+  // of an element (which other declarations decide), and @keyframes, @font-face and other rules whose last definition
+  // wins.
   const refuse = cause => {
     host.replaceChildren();
     throw new Error(`Chrome's file does not keep where the page's <style> elements were, and ${cause}, so it is not read (text it hides could show)`);
   };
-  let other = null;
+  const other = moved && JSON.stringify(globalThis.articleText(await read(moved)));
+  const doc = await read(html); // the frame of the page as saved stays
   if (moved) {
-    const doc = await read(moved);
-    const layer = sharedLayer(doc, locations);
+    // the cid: links, by their places among the stylesheet links of the page as saved
+    const links = [...doc.querySelectorAll('link[rel]')].filter(link => STYLESHEET.test(link.getAttribute('rel')));
+    const cid = new Set(cidAt.map(i => links[i]));
+    const layer = sharedLayer(doc, cid);
     if (layer) refuse(`the order of the cascade layer ${layer}, which both they and its linked stylesheets declare, depends on it`);
-    other = JSON.stringify(globalThis.articleText(doc));
+    const property = sharedProperty(doc, cid);
+    if (property) refuse(`the value of the custom property ${property}, which both they and its linked stylesheets set and which decides whether text shows, depends on it`);
   }
-  const article = globalThis.articleText(await read(html)); // the frame of the page as saved stays
-  if (other !== null && JSON.stringify(article) !== other) refuse('what the page shows depends on it');
+  const article = globalThis.articleText(doc);
+  if (moved && JSON.stringify(article) !== other) refuse('what the page shows depends on it');
   return { address: mhtml.main.location, article };
 }

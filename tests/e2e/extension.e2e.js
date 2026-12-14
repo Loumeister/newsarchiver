@@ -187,6 +187,18 @@ const routes = {
   '/order-layers': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w.css">')],
   '/css/layer-z2.css': ['text/css', '@layer z2 { .t { display: block } }'],
   '/css/layer-w.css': ['text/css', '@layer w { .u { color: rgb(1, 2, 3) } }'],
+  // As /order-layers, with the second <style> and the last <link> the same text, so the same data: address in the frame.
+  '/order-layers-same': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w-same.css">')],
+  '/css/layer-w-same.css': ['text/css', '@layer w { .t { display: none } }'],
+  // `.t` takes `display` from the last <link>, which uses --d, and --d from the <style>, which sets it after the first
+  // <link>: none, so the page hides `.t`. With the <style>s first --d is block, and last they set display: block.
+  '/order-var': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-set.css"><style>.t { --d: none; display: block }</style><link rel="stylesheet" href="/css/var-use.css">')],
+  '/css/var-set.css': ['text/css', '.t { --d: block }'],
+  '/css/var-use.css': ['text/css', '.t { display: var(--d) }'],
+  // A custom property that the <style> and the <link> both set but only a color uses, and one that display uses but
+  // only the <link> sets.
+  '/order-var-color': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-color.css"><style>.t { --c: rgb(4, 5, 6) }</style>')],
+  '/css/var-color.css': ['text/css', '.t { --c: rgb(1, 2, 3); color: var(--c); --shown: block; display: var(--shown) }'],
   // A <style> that imports a stylesheet by an address relative to the page.
   '/style-import': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>@import url("css/style-imported.css");</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="si">${sentence('STYLEIMPORTHIDDEN')}</p></article>`)],
@@ -1302,10 +1314,14 @@ test("a page whose text depends on where its <style> elements were is refused, a
     '/order-link-style': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
     '/order-style-link': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
     '/order-layers': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
+    // told apart from the linked side by its element, not by its data: address, which is the same
+    '/order-layers-same': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
   };
   for (const [route, cause] of Object.entries(causes)) {
     const saved = await archive(`${base}${route}`);
     expect(saved.success).toBe(true);
+    // the live tab showed `.t` only with the <link> after the <style>
+    expect((await storedRow(saved.textChange.key)).current.paragraphs.some(p => p.includes('ORDERED'))).toBe(route === '/order-style-link');
     const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
     await page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
     expect(await page.content()).not.toContain('ORDERED');
@@ -1319,6 +1335,80 @@ test("a page whose text depends on where its <style> elements were is refused, a
   await settled(page);
   expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
   expect(await page.locator('#frame-earlier iframe').count()).toBe(1);
+  await page.close();
+});
+
+// A value that uses a custom property comes from two declarations, and each reading can order one of them wrongly.
+test('a page whose hidden text depends on a custom property that its <style>s and its linked stylesheets both set is refused', async () => {
+  const settledOrError = page => page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
+  const saved = await archive(`${base}/order-var`);
+  expect(saved.success).toBe(true);
+  expect((await storedRow(saved.textChange.key)).current.paragraphs.join(' ')).not.toContain('ORDERED'); // hidden in the live tab
+  let page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+  await settledOrError(page);
+  expect(await page.content()).not.toContain('ORDERED');
+  expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(saved.filename)}: Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`);
+  expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
+  await page.close();
+
+  // Set on both sides but used only by a color, or used by display but set on one side: read.
+  const control = await archive(`${base}/order-var-color`);
+  const stored = (await storedRow(control.textChange.key)).current;
+  expect(stored.paragraphs.join(' ')).toContain('ORDERED');
+  page = await compareFiles({ earlier: [control.filename], later: [control.filename] });
+  await settledOrError(page);
+  expect(await page.locator('.info .error').allInnerTexts()).toEqual([]);
+  expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
+  await page.close();
+});
+
+// Hand-made files with cid: stylesheets (the <style>s) and linked ones, read by readSnapshotText in the compare page.
+test('a custom property both sides set is refused when what hides text uses it, in any way, and only then', async () => {
+  const file = ({ cid, links, attr = '', parts = {} }) => {
+    const at = 'http://127.0.0.1:1/article';
+    const all = [
+      ['text/html', at, `<!DOCTYPE html><html><head><title>Harbour board approves the new pier budget</title>${cid.map((_, i) => `<link rel="stylesheet" href="cid:s${i}">`).join('')}${links.map((_, i) => `<link rel="stylesheet" href="l${i}.css">`).join('')}</head>`
+        + `<body><article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t" style="${attr}">${sentence('VARHIDDEN')}</p></article></body></html>`],
+      ...cid.map((css, i) => ['text/css', `cid:s${i}`, css]),
+      ...links.map((css, i) => ['text/css', `http://127.0.0.1:1/l${i}.css`, css]),
+      ...Object.entries(parts).map(([address, css]) => ['text/css', address, css]),
+    ];
+    return `From: <Saved by Blink>\r\nSnapshot-Content-Location: ${at}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\ttype="text/html";\r\n\tboundary="----b----"\r\n\r\n`
+      + all.map(([type, address, body]) => `------b----\r\nContent-Type: ${type}\r\nContent-Location: ${address}\r\n\r\n${body}\r\n`).join('') + '------b------\r\n';
+  };
+  const refused = {
+    direct: { cid: ['.t { --d: none }'], links: ['.t { --d: block; display: var(--d) }'] },
+    fallback: { cid: ['.t { --d: none }'], links: ['.t { --d: block }', '.t { display: var(--x, var(--d)) }'] },
+    'through another': { cid: ['.t { --d: none }'], links: ['.t { --d: block; --x: var(--d) } .t { opacity: var(--x) }'] },
+    'style attribute': { cid: ['.t { --d: none }'], links: ['.t { --d: block }'], attr: 'display: var(--d)' },
+    'through a style attribute': { cid: ['.t { --d: none }'], links: ['.t { --d: block; display: var(--x) }'], attr: '--x: var(--d)' },
+    'style query': { cid: ['article { --d: none }'], links: ['article { --d: block } @container style(--d: none) { .t { display: none } }'] },
+    nested: { cid: ['@media screen { .t { --d: hidden } }'], links: ['@layer x { .t { --d: visible } } @supports (display: block) { .t { & { visibility: var(--d) } } }'] },
+    imported: { cid: ['@import url(i.css);'], links: ['.t { content-visibility: var(--d) }', '.t { --d: visible }'], parts: { 'http://127.0.0.1:1/i.css': '.t { --d: hidden }' } },
+    escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
+    all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
+    'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
+    'the same text': { cid: ['.t { --d: block; display: var(--d) }'], links: ['.t { --d: block; display: var(--d) }'] },
+  };
+  const read = {
+    'a color': { cid: ['.t { --d: red }'], links: ['.t { --d: blue; --x: var(--d); color: var(--x) }'] },
+    'one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'] },
+    'a style attribute and one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'], attr: '--d: none' },
+    'a style query around a color': { cid: ['article { --d: a }'], links: ['article { --d: b } @container style(--d: a) { .t { color: red } }'] },
+  };
+  const page = await context.newPage();
+  await page.goto(compareUrl());
+  const files = Object.fromEntries(Object.entries({ ...refused, ...read }).map(([name, c]) => [name, file(c)]));
+  const results = await page.evaluate(async files => {
+    const { readSnapshotText } = await import(chrome.runtime.getURL('viewer/snapshot-text.js'));
+    const out = {};
+    for (const [name, text] of Object.entries(files)) {
+      try { await readSnapshotText(new TextEncoder().encode(text), document.getElementById('frame-earlier')); out[name] = null; } catch (err) { out[name] = err.message; }
+    }
+    return out;
+  }, files);
+  const cause = "Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)";
+  expect(results).toEqual({ ...Object.fromEntries(Object.keys(refused).map(name => [name, cause])), ...Object.fromEntries(Object.keys(read).map(name => [name, null])) });
   await page.close();
 });
 
