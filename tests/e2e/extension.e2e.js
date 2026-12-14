@@ -73,6 +73,10 @@ const cmpPage = paragraphs => page18('<title>Harbour board approves the new pier
 <p class="gone">${sentence('EXTHIDDEN')}</p><p class="inl">${sentence('STYLEHIDDEN')}</p><p style="display: none">${sentence('ATTRHIDDEN')}</p>
 <img src="/img.png" width="40" height="40"></article>`);
 
+// An article page whose last paragraph `.t` a linked stylesheet shows and a <style> hides, in the order of `head`.
+const orderPage = head => page18(`<title>Harbour board approves the new pier budget</title>${head}`,
+  `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t">${sentence('ORDERED')}</p></article>`);
+
 const routes = {
   '/article': ['text/html', `<!doctype html><html><head><meta charset="utf-8"><title>${TITLE.replace(/</g, '&lt;')}</title>
 <link rel="stylesheet" href="/css/style.css"></head><body>
@@ -174,6 +178,15 @@ const routes = {
   // Only a JSON-LD headline differs from the title (a saved file holds no scripts).
   '/cmp-ld': ['text/html', page18('<title>Harbour board approves the new pier budget</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"NewsArticle","headline":"JSON-LD headline of the pier story"}</script>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
+  // A <style> after a linked stylesheet wins a tie between them, and before it loses; Chrome's file puts it first.
+  '/order-link-style': ['text/html', orderPage('<link rel="stylesheet" href="/css/shown.css"><style>.t { display: none }</style>')],
+  '/order-style-link': ['text/html', orderPage('<style>.t { display: none }</style><link rel="stylesheet" href="/css/shown.css">')],
+  '/css/shown.css': ['text/css', '.t { display: block }'],
+  // Cascade layers in the order each is first declared: z1, z2, w; w, declared by the second <style> and the last <link>,
+  // hides `.t`. With the <style>s first or last, w comes before z2 or before z1, which show it, in both readings.
+  '/order-layers': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w.css">')],
+  '/css/layer-z2.css': ['text/css', '@layer z2 { .t { display: block } }'],
+  '/css/layer-w.css': ['text/css', '@layer w { .u { color: rgb(1, 2, 3) } }'],
   // A <style> that imports a stylesheet by an address relative to the page.
   '/style-import': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>@import url("css/style-imported.css");</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="si">${sentence('STYLEIMPORTHIDDEN')}</p></article>`)],
@@ -1277,6 +1290,35 @@ test('a stylesheet that is not in the file stops the reading, and hidden text ne
   expect(await page.locator('#frame-earlier iframe').count()).toBe(0);
   for (const word of ['EXTHIDDEN', 'STYLEHIDDEN', 'ATTRHIDDEN']) expect(await page.content()).not.toContain(word);
   expect(await page.innerText('#slot-later .error')).toContain('no-css-later.mhtml');
+  await page.close();
+});
+
+// A file is read with its <style> elements where Chrome put them, and again after its linked stylesheets: a <style> that
+// hid text by coming after a <link>, or showed it by coming before one, makes the two readings differ. A cascade layer
+// that both declare is refused before, since its order can differ from both readings.
+test("a page whose text depends on where its <style> elements were is refused, and its hidden text never shows", async () => {
+  const lost = "Chrome's file does not keep where the page's <style> elements were, and";
+  const causes = {
+    '/order-link-style': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
+    '/order-style-link': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
+    '/order-layers': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
+  };
+  for (const [route, cause] of Object.entries(causes)) {
+    const saved = await archive(`${base}${route}`);
+    expect(saved.success).toBe(true);
+    const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+    await page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
+    expect(await page.content()).not.toContain('ORDERED');
+    expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(saved.filename)}: ${cause}`);
+    expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
+    await page.close();
+  }
+  // A page whose <style> and linked stylesheet set nothing in common reads the same both ways.
+  const cmpFiles = await savedPair();
+  const page = await compareFiles({ earlier: [cmpFiles.a[0]], later: [cmpFiles.a[0]] });
+  await settled(page);
+  expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
+  expect(await page.locator('#frame-earlier iframe').count()).toBe(1);
   await page.close();
 });
 
