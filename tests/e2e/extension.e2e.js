@@ -187,6 +187,22 @@ const routes = {
   '/order-layers': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w.css">')],
   '/css/layer-z2.css': ['text/css', '@layer z2 { .t { display: block } }'],
   '/css/layer-w.css': ['text/css', '@layer w { .u { color: rgb(1, 2, 3) } }'],
+  // As /order-layers, with the second <style> and the last <link> the same text, so the same data: address in the frame.
+  '/order-layers-same': ['text/html', orderPage('<style>@layer z1 { .t { display: block } }</style><link rel="stylesheet" href="/css/layer-z2.css"><style>@layer w { .t { display: none } }</style><link rel="stylesheet" href="/css/layer-w-same.css">')],
+  '/css/layer-w-same.css': ['text/css', '@layer w { .t { display: none } }'],
+  // `.t` takes `display` from the last <link>, which uses --d, and --d from the <style>, which sets it after the first
+  // <link>: none, so the page hides `.t`. With the <style>s first --d is block, and last they set display: block.
+  '/order-var': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-set.css"><style>.t { --d: none; display: block }</style><link rel="stylesheet" href="/css/var-use.css">')],
+  '/css/var-set.css': ['text/css', '.t { --d: block }'],
+  '/css/var-use.css': ['text/css', '.t { display: var(--d) }'],
+  // A custom property that the <style> and the <link> both set but only a color uses, and one that display uses but
+  // only the <link> sets.
+  '/order-var-color': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-color.css"><style>.t { --c: rgb(4, 5, 6) }</style>')],
+  '/css/var-color.css': ['text/css', '.t { --c: rgb(1, 2, 3); color: var(--c); --shown: block; display: var(--shown) }'],
+  // A custom property that display uses and that the <style> and the <link> both set to one value, as when a page
+  // inlines its critical CSS: order cannot change it.
+  '/order-var-same': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-same.css"><style>.t { --d: block }</style>')],
+  '/css/var-same.css': ['text/css', '.t { --d: block; display: var(--d) }'],
   // A <style> that imports a stylesheet by an address relative to the page.
   '/style-import': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>@import url("css/style-imported.css");</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="si">${sentence('STYLEIMPORTHIDDEN')}</p></article>`)],
@@ -1302,10 +1318,14 @@ test("a page whose text depends on where its <style> elements were is refused, a
     '/order-link-style': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
     '/order-style-link': `${lost} what the page shows depends on it, so it is not read (text it hides could show)`,
     '/order-layers': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
+    // told apart from the linked side by its element, not by its data: address, which is the same
+    '/order-layers-same': `${lost} the order of the cascade layer w, which both they and its linked stylesheets declare, depends on it, so it is not read (text it hides could show)`,
   };
   for (const [route, cause] of Object.entries(causes)) {
     const saved = await archive(`${base}${route}`);
     expect(saved.success).toBe(true);
+    // the live tab showed `.t` only with the <link> after the <style>
+    expect((await storedRow(saved.textChange.key)).current.paragraphs.some(p => p.includes('ORDERED'))).toBe(route === '/order-style-link');
     const page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
     await page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
     expect(await page.content()).not.toContain('ORDERED');
@@ -1319,6 +1339,106 @@ test("a page whose text depends on where its <style> elements were is refused, a
   await settled(page);
   expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
   expect(await page.locator('#frame-earlier iframe').count()).toBe(1);
+  await page.close();
+});
+
+// A value that uses a custom property comes from two declarations, and each reading can order one of them wrongly.
+test('a page whose hidden text depends on a custom property that its <style>s and its linked stylesheets set to different values is refused', async () => {
+  const settledOrError = page => page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
+  const saved = await archive(`${base}/order-var`);
+  expect(saved.success).toBe(true);
+  expect((await storedRow(saved.textChange.key)).current.paragraphs.join(' ')).not.toContain('ORDERED'); // hidden in the live tab
+  let page = await compareFiles({ earlier: [saved.filename], later: [saved.filename] });
+  await settledOrError(page);
+  expect(await page.content()).not.toContain('ORDERED');
+  expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(saved.filename)}: Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`);
+  expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
+  await page.close();
+
+  // Set on both sides but used only by a color, or used by display but set on one side, or set to one value on both
+  // sides: read.
+  for (const route of ['/order-var-color', '/order-var-same']) {
+    const control = await archive(`${base}${route}`);
+    const stored = (await storedRow(control.textChange.key)).current;
+    expect(stored.paragraphs.join(' ')).toContain('ORDERED');
+    page = await compareFiles({ earlier: [control.filename], later: [control.filename] });
+    await settledOrError(page);
+    expect(await page.locator('.info .error').allInnerTexts()).toEqual([]);
+    expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
+    await page.close();
+  }
+});
+
+// Hand-made files with cid: stylesheets (the <style>s) and linked ones, read by readSnapshotText in the compare page.
+test('a custom property both sides set to different values is refused when what hides text uses it, in any way, and only then, as is a custom function, and no frame is left', async () => {
+  const file = ({ cid, links, attr = '', parts = {}, body = '' }) => {
+    const at = 'http://127.0.0.1:1/article';
+    const all = [
+      ['text/html', at, `<!DOCTYPE html><html><head><title>Harbour board approves the new pier budget</title>${cid.map((_, i) => `<link rel="stylesheet" href="cid:s${i}">`).join('')}${links.map((_, i) => `<link rel="stylesheet" href="l${i}.css">`).join('')}</head>`
+        + `<body><article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="t" style="${attr}">${sentence('VARHIDDEN')}</p></article>${body}</body></html>`],
+      ...cid.map((css, i) => ['text/css', `cid:s${i}`, css]),
+      ...links.map((css, i) => ['text/css', `http://127.0.0.1:1/l${i}.css`, css]),
+      ...Object.entries(parts).map(([address, css]) => ['text/css', address, css]),
+    ];
+    return `From: <Saved by Blink>\r\nSnapshot-Content-Location: ${at}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\ttype="text/html";\r\n\tboundary="----b----"\r\n\r\n`
+      + all.map(([type, address, body]) => `------b----\r\nContent-Type: ${type}\r\nContent-Location: ${address}\r\n\r\n${body}\r\n`).join('') + '------b------\r\n';
+  };
+  const refused = {
+    direct: { cid: ['.t { --d: none }'], links: ['.t { --d: block; display: var(--d) }'] },
+    fallback: { cid: ['.t { --d: none }'], links: ['.t { --d: block }', '.t { display: var(--x, var(--d)) }'] },
+    'through another': { cid: ['.t { --d: none }'], links: ['.t { --d: block; --x: var(--d) } .t { opacity: var(--x) }'] },
+    'style attribute': { cid: ['.t { --d: none }'], links: ['.t { --d: block }'], attr: 'display: var(--d)' },
+    'through a style attribute': { cid: ['.t { --d: none }'], links: ['.t { --d: block; display: var(--x) }'], attr: '--x: var(--d)' },
+    'style query': { cid: ['article { --d: none }'], links: ['article { --d: block } @container style(--d: none) { .t { display: none } }'] },
+    nested: { cid: ['@media screen { .t { --d: hidden } }'], links: ['@layer x { .t { --d: visible } } @supports (display: block) { .t { & { visibility: var(--d) } } }'] },
+    imported: { cid: ['@import url(i.css);'], links: ['.t { content-visibility: var(--d) }', '.t { --d: visible }'], parts: { 'http://127.0.0.1:1/i.css': '.t { --d: hidden }' } },
+    escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
+    all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
+    'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
+    // a registration is a value too: the <style>s register block and the link none, with the link between them
+    '@property': { cid: ['@property --d { syntax: "*"; inherits: true; initial-value: block }', '.t { display: var(--d) }'], links: ['@property --d { syntax: "*"; inherits: true; initial-value: none } .t { display: block }'] },
+    // the sides are told apart by element: the <style> has the text, so the data: address, of the first link
+    'the text of a linked one': { cid: ['.t { --d: none }'], links: ['.t { --d: none }', '.t { --d: block; display: var(--d) }'] },
+  };
+  const read = {
+    'a color': { cid: ['.t { --d: red }'], links: ['.t { --d: blue; --x: var(--d); color: var(--x) }'] },
+    'one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'] },
+    'a style attribute and one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'], attr: '--d: none' },
+    'a style query around a color': { cid: ['article { --d: a }'], links: ['article { --d: b } @container style(--d: a) { .t { color: red } }'] },
+    // one value on both sides, which order cannot change
+    'the same text': { cid: ['.t { --d: block; display: var(--d) }'], links: ['.t { --d: block; display: var(--d) }'] },
+    'the same value, written otherwise': { cid: ['.t{--d:block}'], links: ['.t { --d:  block !important; display: var(--d) }'] },
+    '@property, the same on both sides': { cid: ['@property --d { syntax: "*"; inherits: true; initial-value: block } .t { display: var(--d) }'], links: ['@property --d { syntax: "*"; inherits: true; initial-value: block }'] },
+    // its descriptors set nothing that hides text
+    '@position-try': { cid: ['.t { --d: block; position-try-fallbacks: --p }'], links: ['@position-try --p { top: anchor(bottom); margin: var(--d) } .t { --d: 1px }'] },
+  };
+  // a custom function is not analysed
+  const fn = { '@function': { cid: ['@function --f() { result: none }'], links: ['.t { display: --f() }'] } };
+  // The file's parse puts the last <link> in a <style>, as text; its serialization nests the second <form>, which the
+  // frame's parse drops, so there the <style> is MathML and the <link> a stylesheet link.
+  const reparsed = { reparsed: { cid: ['.u { color: red }'], links: ['.t { display: block }'], body: '<form><math><mtext></form><form><mglyph><style></math><link rel="stylesheet" href="data:text/css,.u{color:blue}">' } };
+  const page = await context.newPage();
+  await page.goto(compareUrl());
+  const files = Object.fromEntries(Object.entries({ ...refused, ...read, ...fn, ...reparsed }).map(([name, c]) => [name, file(c)]));
+  // each result is the error or null, and the number of frames then left in the host
+  const results = await page.evaluate(async files => {
+    const { readSnapshotText } = await import(chrome.runtime.getURL('viewer/snapshot-text.js'));
+    const host = document.getElementById('frame-earlier'), out = {};
+    for (const [name, text] of Object.entries(files)) {
+      let error = null;
+      try { await readSnapshotText(new TextEncoder().encode(text), host); } catch (err) { error = err.message; }
+      out[name] = [error, host.children.length];
+    }
+    return out;
+  }, files);
+  const lost = "Chrome's file does not keep where the page's <style> elements were, and";
+  const cause = `${lost} the value of the custom property --d, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`;
+  expect(results).toEqual({
+    ...Object.fromEntries(Object.keys(refused).map(name => [name, [cause, 0]])),
+    ...Object.fromEntries(Object.keys(read).map(name => [name, [null, 1]])),
+    '@function': [`${lost} its stylesheets define the custom function --f, whose result can depend on it and is not checked, so it is not read (text it hides could show)`, 0],
+    reparsed: [`${lost} which of its 2 stylesheet links were <style> elements cannot be told in the page laid out, which has 3, so it is not read (text it hides could show)`, 0],
+  });
   await page.close();
 });
 
@@ -1425,7 +1545,8 @@ test('a hand-edited file with scripts, images, frames and forms makes no request
 test('each side shows its hash and whether the file matches its record, differs from it, or has none', async () => {
   const cmpFiles = await savedPair();
   const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  const altered = craft(cmpFiles.b[0], 'altered.mhtml', t => t.replace('Subject: Harbour', 'Subject: Harbouz'));
+  // the same size, another subject and another address: it differs from its record, and the page warns of the address
+  const altered = craft(cmpFiles.b[0], 'altered.mhtml', t => t.replace('Subject: Harbour', 'Subject: Harbouz').replace(new RegExp(`(Content-Location: ${base}/cm)p\r\n`, 'g'), '$1q\r\n'));
   const unreadable = craft(cmpFiles.a[0], 'record.json', () => 'not json');
   expect(fs.readFileSync(altered).length).toBe(fs.readFileSync(cmpFiles.b[0]).length);
 
@@ -1436,11 +1557,12 @@ test('each side shows its hash and whether the file matches its record, differs 
   expect(await info(page, 'later')).toContain(`SHA-256: ${sha(altered)}`);
   expect(await info(page, 'later')).toContain('Differs from its record');
   expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
-  // Choosing a file again clears the result at once, before the file is read.
+  expect(await page.innerText('#warnings')).toContain('different addresses');
+  // Choosing a file again clears the result and its warnings at once, before the file is read.
   expect(await page.evaluate(() => {
     document.querySelector('#slot-later .f-mhtml').dispatchEvent(new Event('change'));
-    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent];
-  })).toEqual([0, '']);
+    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent, document.getElementById('warnings').childElementCount];
+  })).toEqual([0, '', 0]);
   await settled(page);
   expect(await page.locator('#rows .para.changed').count()).toBe(1);
 
@@ -1448,6 +1570,35 @@ test('each side shows its hash and whether the file matches its record, differs 
   await page.setInputFiles('#slot-earlier .f-record', unreadable);
   await page.waitForFunction(() => document.querySelector('#slot-later .info').innerText.includes('No record chosen.'));
   expect(await info(page, 'earlier')).toContain('The record could not be read');
+  await page.close();
+});
+
+test("a file whose slot was given a newer file meanwhile never replaces the newer file's frame", async () => {
+  const cmpFiles = await savedPair();
+  // The records first, in the wrong order so that a warning tells when both are read: then showing a slot with a file
+  // hashes the file again, against its record.
+  const page = await compareFiles({ earlier: [null, cmpFiles.b[1]], later: [null, cmpFiles.a[1]] });
+  await page.waitForFunction(() => document.getElementById('warnings').textContent.includes('older'));
+  // From here the second hash, the one showing the slot of the first file makes, waits for __release.
+  await page.evaluate(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let n = 0;
+    crypto.subtle.digest = (...args) => (++n === 2 ? digest(...args).then(hash => new Promise(resolve => { window.__release = () => resolve(hash); })) : digest(...args));
+  });
+  await page.setInputFiles('#slot-later .f-mhtml', cmpFiles.a[0]);
+  await page.waitForFunction(() => window.__release);
+  await page.setInputFiles('#slot-later .f-mhtml', cmpFiles.b[0]);
+  await page.setInputFiles('#slot-earlier .f-mhtml', cmpFiles.b[0]);
+  await settled(page);
+  // Released, the first file's read waits for nothing more until it lays its page out, so that is done before a timer.
+  const frames = await page.evaluate(async () => {
+    window.__release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return [...document.querySelectorAll('#frame-later iframe')].map(f => f.srcdoc);
+  });
+  expect(frames).toHaveLength(1);
+  expect(frames[0]).toContain('No limit on night hours was agreed.');
+  expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
   await page.close();
 });
 
