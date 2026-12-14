@@ -306,8 +306,9 @@ export async function readSnapshotText(bytes, host) {
   };
   // Order decides only between declarations of equal precedence, the last one winning, and the file keeps the <style>s
   // and the <link>s each in their own order. So in the page's real order every such tie went to the last <link> or the
-  // last <style> that took part, which is what one of these two readings gives: text hidden at save time is hidden in
-  // at least one of them. Cascade layers are ordered by where each is first declared, which only holds for a layer
+  // last <style> that took part, which is what one of these two readings gives. What article.js asks (display, opacity or
+  // content-visibility on the element or an ancestor, and the nearest visibility) each comes from one such winner, so
+  // text hidden at save time is hidden in at least one of them. Cascade layers are ordered by where each is first declared, which only holds for a layer
   // declared by the <style>s or by the <link>s, not by both (sharedLayer).
   const refuse = cause => {
     host.replaceChildren();

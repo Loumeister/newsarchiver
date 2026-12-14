@@ -7,7 +7,7 @@ import { urlKey, comparedText, diffTexts } from '../lib/textdiff.js';
 import { NOTE, el, summaryLine, renderRows } from './diff-view.js';
 import { readSnapshotText } from './snapshot-text.js';
 
-const DIFFERENCES = "This result can differ from the popup's comparison at save time in four ways: the title and byline come from the page's markup, not from JSON-LD (a saved file holds no scripts); the page is laid out at a fixed width of 1280 px with default preferences, whatever the tab it was saved from, so text the page hid only at another width or in dark mode (media queries, viewport units, prefers-color-scheme or prefers-reduced-motion) is read as shown; the text is read from the saved file, not from the live tab; and Chrome does not save the stylesheets a page builds from script (adoptedStyleSheets), so text hidden only by them is read as shown.";
+const DIFFERENCES = "This result can differ from the popup's comparison at save time in four ways: the title and byline come from the page's markup, not from JSON-LD (a saved file holds no scripts); the page is laid out at a fixed width of 1280 px with default preferences, whatever the tab it was saved from, so text the page hid only at another width or in dark mode (media queries, viewport units, prefers-color-scheme or prefers-reduced-motion) is read as shown; the text is read from the saved file, not from the live tab; and Chrome does not save the stylesheets a page builds from script (adoptedStyleSheets), so text hidden only by them is read as shown, nor the media condition of a <style> element, so its rules apply here whatever the media.";
 
 const RECORD_STATUS = {
   match: 'Matches its record.',
