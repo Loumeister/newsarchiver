@@ -37,6 +37,7 @@ async function chooseSnapshot(slot, input) {
   slot.host.replaceChildren();
   $('rows').replaceChildren(); // the result of the previous file never stands next to this one's name
   $('message').textContent = '';
+  $('warnings').replaceChildren();
   if (!file) return refresh();
   const f = slot.file;
   try {
@@ -44,8 +45,8 @@ async function chooseSnapshot(slot, input) {
     const bytes = await readBytes(file);
     f.bytes = bytes;
     f.sha256 = await sha256Hex(bytes);
-    if (gen !== slot.gen) return;
     await paint(slot);
+    if (gen !== slot.gen) return; // the frame is a newer file's; past here the read waits only on frames a newer choice removes
     const { address, article } = await readSnapshotText(bytes, slot.host);
     try { urlKey(address); } catch { throw new Error(`the address it was saved from (${address}) is not a URL`); }
     const paragraphs = comparedText(article);

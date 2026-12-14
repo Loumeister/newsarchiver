@@ -1515,7 +1515,8 @@ test('a hand-edited file with scripts, images, frames and forms makes no request
 test('each side shows its hash and whether the file matches its record, differs from it, or has none', async () => {
   const cmpFiles = await savedPair();
   const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  const altered = craft(cmpFiles.b[0], 'altered.mhtml', t => t.replace('Subject: Harbour', 'Subject: Harbouz'));
+  // the same size, another subject and another address: it differs from its record, and the page warns of the address
+  const altered = craft(cmpFiles.b[0], 'altered.mhtml', t => t.replace('Subject: Harbour', 'Subject: Harbouz').replace(new RegExp(`(Content-Location: ${base}/cm)p\r\n`, 'g'), '$1q\r\n'));
   const unreadable = craft(cmpFiles.a[0], 'record.json', () => 'not json');
   expect(fs.readFileSync(altered).length).toBe(fs.readFileSync(cmpFiles.b[0]).length);
 
@@ -1526,11 +1527,12 @@ test('each side shows its hash and whether the file matches its record, differs 
   expect(await info(page, 'later')).toContain(`SHA-256: ${sha(altered)}`);
   expect(await info(page, 'later')).toContain('Differs from its record');
   expect(await page.locator('#rows .para.changed').count()).toBe(1); // still compared
-  // Choosing a file again clears the result at once, before the file is read.
+  expect(await page.innerText('#warnings')).toContain('different addresses');
+  // Choosing a file again clears the result and its warnings at once, before the file is read.
   expect(await page.evaluate(() => {
     document.querySelector('#slot-later .f-mhtml').dispatchEvent(new Event('change'));
-    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent];
-  })).toEqual([0, '']);
+    return [document.getElementById('rows').childElementCount, document.getElementById('message').textContent, document.getElementById('warnings').childElementCount];
+  })).toEqual([0, '', 0]);
   await settled(page);
   expect(await page.locator('#rows .para.changed').count()).toBe(1);
 
@@ -1538,6 +1540,35 @@ test('each side shows its hash and whether the file matches its record, differs 
   await page.setInputFiles('#slot-earlier .f-record', unreadable);
   await page.waitForFunction(() => document.querySelector('#slot-later .info').innerText.includes('No record chosen.'));
   expect(await info(page, 'earlier')).toContain('The record could not be read');
+  await page.close();
+});
+
+test("a file whose slot was given a newer file meanwhile never replaces the newer file's frame", async () => {
+  const cmpFiles = await savedPair();
+  // The records first, in the wrong order so that a warning tells when both are read: then showing a slot with a file
+  // hashes the file again, against its record.
+  const page = await compareFiles({ earlier: [null, cmpFiles.b[1]], later: [null, cmpFiles.a[1]] });
+  await page.waitForFunction(() => document.getElementById('warnings').textContent.includes('older'));
+  // From here the second hash, the one showing the slot of the first file makes, waits for __release.
+  await page.evaluate(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let n = 0;
+    crypto.subtle.digest = (...args) => (++n === 2 ? digest(...args).then(hash => new Promise(resolve => { window.__release = () => resolve(hash); })) : digest(...args));
+  });
+  await page.setInputFiles('#slot-later .f-mhtml', cmpFiles.a[0]);
+  await page.waitForFunction(() => window.__release);
+  await page.setInputFiles('#slot-later .f-mhtml', cmpFiles.b[0]);
+  await page.setInputFiles('#slot-earlier .f-mhtml', cmpFiles.b[0]);
+  await settled(page);
+  // Released, the first file's read waits for nothing more until it lays its page out, so that is done before a timer.
+  const frames = await page.evaluate(async () => {
+    window.__release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return [...document.querySelectorAll('#frame-later iframe')].map(f => f.srcdoc);
+  });
+  expect(frames).toHaveLength(1);
+  expect(frames[0]).toContain('No limit on night hours was agreed.');
+  expect(await page.innerText('#message')).toBe('No change in the extracted article text.');
   await page.close();
 });
 
