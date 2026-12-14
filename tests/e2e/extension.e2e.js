@@ -195,6 +195,11 @@ const routes = {
   '/order-var': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-set.css"><style>.t { --d: none; display: block }</style><link rel="stylesheet" href="/css/var-use.css">')],
   '/css/var-set.css': ['text/css', '.t { --d: block }'],
   '/css/var-use.css': ['text/css', '.t { display: var(--d) }'],
+  // `.t` takes its animation from the last <link>, which chooses it with --a, and --a from the <style>, which sets it
+  // after the first <link>: hide, which keeps opacity 0. With the <style>s first --a is none, and the animation none.
+  '/order-animation': ['text/html', orderPage('<link rel="stylesheet" href="/css/anim-none.css"><style>.t { --a: hide; animation: none }</style><link rel="stylesheet" href="/css/anim-use.css">')],
+  '/css/anim-none.css': ['text/css', '.t { --a: none }'],
+  '/css/anim-use.css': ['text/css', '@keyframes hide { from, to { opacity: 0 } } .t { animation: var(--a) 1s forwards }'],
   // A custom property that the <style> and the <link> both set but only a color uses, and one that display uses but
   // only the <link> sets.
   '/order-var-color': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-color.css"><style>.t { --c: rgb(4, 5, 6) }</style>')],
@@ -1355,6 +1360,16 @@ test('a page whose hidden text depends on a custom property that its <style>s an
   expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
   await page.close();
 
+  // The same when the custom property chooses an animation that hides the text.
+  const animated = await archive(`${base}/order-animation`);
+  expect(animated.success).toBe(true);
+  expect((await storedRow(animated.textChange.key)).current.paragraphs.join(' ')).not.toContain('ORDERED'); // hidden in the live tab
+  page = await compareFiles({ earlier: [animated.filename], later: [animated.filename] });
+  await settledOrError(page);
+  expect(await page.content()).not.toContain('ORDERED');
+  expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(animated.filename)}: Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --a, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`);
+  await page.close();
+
   // Set on both sides but used only by a color, or used by display but set on one side, or set to one value on both
   // sides: read.
   for (const route of ['/order-var-color', '/order-var-same']) {
@@ -1393,6 +1408,7 @@ test('a custom property both sides set to different values is refused when what 
     nested: { cid: ['@media screen { .t { --d: hidden } }'], links: ['@layer x { .t { --d: visible } } @supports (display: block) { .t { & { visibility: var(--d) } } }'] },
     imported: { cid: ['@import url(i.css);'], links: ['.t { content-visibility: var(--d) }', '.t { --d: visible }'], parts: { 'http://127.0.0.1:1/i.css': '.t { --d: hidden }' } },
     escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
+    'animation-name': { cid: ['.t { --d: none }'], links: ['.t { --d: hide; animation-name: var(--d) } @keyframes hide { to { opacity: 0 } }'] },
     all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
     'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
     // a registration is a value too: the <style>s register block and the link none, with the link between them
