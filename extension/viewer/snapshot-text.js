@@ -22,6 +22,7 @@ const dataUri = (type, bytes) => {
 };
 const resolve = (href, base) => { try { return new URL(href, base).href; } catch { return href; } };
 const unfaithful = (url, why) => new Error(`the stylesheet ${url} ${why}, so the page cannot be read faithfully (text it hides could show)`);
+const tooManyImports = () => new Error(`the page's stylesheets import other stylesheets more than ${MAX_IMPORTS} times in all (each use of a stylesheet counts), so it is not read`);
 
 // CSS as Chrome tokenizes it (CSS Syntax 3), as far as addresses need it. An escape is a backslash with up to six hex
 // digits and one whitespace, or with any other character (in a string, a newline after it continues the string).
@@ -75,8 +76,8 @@ export function rewriteAddresses(css, replace) {
  * rewritten keeps its address, which the CSP blocks, and the frame is checked for that after it loads (checkStylesheets).
  * @returns {{ html: string, base: string, locations: Map<string, string> }} `base` is the page's base URL and
  *   `locations` gives the address in the file of each stylesheet data: address
- * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its stylesheets
- *   would hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
+ * @throws {Error} naming the missing stylesheet, or when the page would be over MAX_PAGE characters, its HTML or its
+ *   stylesheets hold over MAX_IMPORTS @import rules, or it has text inside an element with a shadow root
  */
 export function selfContainedHtml({ main, parts }) {
   const sheets = new Map(), images = new Map(), locations = new Map();
@@ -126,8 +127,12 @@ export function selfContainedHtml({ main, parts }) {
   let pageImports = 0;
   const countImports = n => {
     pageImports += n;
-    if (pageImports > MAX_IMPORTS) throw new Error(`the page's stylesheets import other stylesheets more than ${MAX_IMPORTS} times in all (each use of a stylesheet counts), so it is not read`);
+    if (pageImports > MAX_IMPORTS) throw tooManyImports();
   };
+  // Chrome parses a <style> with very many @import rules slowly, also in the inert parse below, so they are counted
+  // in the text first.
+  let written = 0;
+  for (const _ of main.html.matchAll(/@import/gi)) if (++written > MAX_IMPORTS) throw tooManyImports();
 
   // At save time scripting was on, so a <noscript> held only text, never shown. DOMParser parses with scripting off,
   // where that text is markup that can even end up outside the element; <noframes> holds raw text either way, so it

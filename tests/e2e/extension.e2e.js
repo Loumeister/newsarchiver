@@ -1281,8 +1281,8 @@ test('a stylesheet that is not in the file stops the reading, and hidden text ne
 // part at the address without the page's <base href> or a rewrite of an address that Chrome reads inside a CSS string
 // (after a comment, an escaped quote or a string that a newline ends) could undo, or keeps it in a shadow root, whose
 // text is not article text. The import-* ones that are refused hide it with a stylesheet imported in a form that Chrome
-// reads but the rewrite of addresses does not, or import it 25 or 10 times a level; shadow-hosts hides it with shadow
-// roots.
+// reads but the rewrite of addresses does not, or import it 25 or 10 times a level, or 3000 times in one <style> in
+// that form (import-many, refused by its count before the page is parsed); shadow-hosts hides it with shadow roots.
 const CRAFTED = path.join(__dirname, '../fixtures/mhtml/crafted');
 const marker = name => `HIDDEN${name.replace(/\W/g, '').toUpperCase()}`;
 
@@ -1302,7 +1302,8 @@ test('text a hand-made file hides never shows, and a file that cannot be read fa
     ...Object.fromEntries(['import-escaped', 'import-escaped-url', 'import-no-space', 'import-comment', 'import-in-linked-sheet'].map(name =>
       [name, 'the stylesheet http://127.0.0.1:1/a.css did not load from the file, so the page cannot be read faithfully (text it hides could show)'])),
     'import-fan-out': 'the page rebuilt from the file would be over 128 MB (it uses a stylesheet or image many times, and each use is a copy), so it is not read',
-    'import-wide': "the page's stylesheets import other stylesheets more than 1000 times in all (each use of a stylesheet counts), so it is not read",
+    ...Object.fromEntries(['import-wide', 'import-many'].map(name =>
+      [name, "the page's stylesheets import other stylesheets more than 1000 times in all (each use of a stylesheet counts), so it is not read"])),
     'shadow-hosts': 'the page has text inside an element with a shadow root (<news-open>), which decided what of that text showed and is not kept in the file, so text it hides could show',
   };
   const problems = [];
