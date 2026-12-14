@@ -199,6 +199,10 @@ const routes = {
   // only the <link> sets.
   '/order-var-color': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-color.css"><style>.t { --c: rgb(4, 5, 6) }</style>')],
   '/css/var-color.css': ['text/css', '.t { --c: rgb(1, 2, 3); color: var(--c); --shown: block; display: var(--shown) }'],
+  // A custom property that display uses and that the <style> and the <link> both set to one value, as when a page
+  // inlines its critical CSS: order cannot change it.
+  '/order-var-same': ['text/html', orderPage('<link rel="stylesheet" href="/css/var-same.css"><style>.t { --d: block }</style>')],
+  '/css/var-same.css': ['text/css', '.t { --d: block; display: var(--d) }'],
   // A <style> that imports a stylesheet by an address relative to the page.
   '/style-import': ['text/html', page18('<title>Harbour board approves the new pier budget</title><style>@import url("css/style-imported.css");</style>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}<p class="si">${sentence('STYLEIMPORTHIDDEN')}</p></article>`)],
@@ -1339,7 +1343,7 @@ test("a page whose text depends on where its <style> elements were is refused, a
 });
 
 // A value that uses a custom property comes from two declarations, and each reading can order one of them wrongly.
-test('a page whose hidden text depends on a custom property that its <style>s and its linked stylesheets both set is refused', async () => {
+test('a page whose hidden text depends on a custom property that its <style>s and its linked stylesheets set to different values is refused', async () => {
   const settledOrError = page => page.waitForFunction(() => document.querySelectorAll('.info .error').length === 2 || document.getElementById('message').textContent.startsWith('No change'));
   const saved = await archive(`${base}/order-var`);
   expect(saved.success).toBe(true);
@@ -1351,19 +1355,22 @@ test('a page whose hidden text depends on a custom property that its <style>s an
   expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
   await page.close();
 
-  // Set on both sides but used only by a color, or used by display but set on one side: read.
-  const control = await archive(`${base}/order-var-color`);
-  const stored = (await storedRow(control.textChange.key)).current;
-  expect(stored.paragraphs.join(' ')).toContain('ORDERED');
-  page = await compareFiles({ earlier: [control.filename], later: [control.filename] });
-  await settledOrError(page);
-  expect(await page.locator('.info .error').allInnerTexts()).toEqual([]);
-  expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
-  await page.close();
+  // Set on both sides but used only by a color, or used by display but set on one side, or set to one value on both
+  // sides: read.
+  for (const route of ['/order-var-color', '/order-var-same']) {
+    const control = await archive(`${base}${route}`);
+    const stored = (await storedRow(control.textChange.key)).current;
+    expect(stored.paragraphs.join(' ')).toContain('ORDERED');
+    page = await compareFiles({ earlier: [control.filename], later: [control.filename] });
+    await settledOrError(page);
+    expect(await page.locator('.info .error').allInnerTexts()).toEqual([]);
+    expect(await page.locator('#rows p').allTextContents()).toEqual(stored.paragraphs);
+    await page.close();
+  }
 });
 
 // Hand-made files with cid: stylesheets (the <style>s) and linked ones, read by readSnapshotText in the compare page.
-test('a custom property both sides set is refused when what hides text uses it, in any way, and only then, as is a custom function, and no frame is left', async () => {
+test('a custom property both sides set to different values is refused when what hides text uses it, in any way, and only then, as is a custom function, and no frame is left', async () => {
   const file = ({ cid, links, attr = '', parts = {} }) => {
     const at = 'http://127.0.0.1:1/article';
     const all = [
@@ -1388,13 +1395,17 @@ test('a custom property both sides set is refused when what hides text uses it, 
     escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
     all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
     'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
-    'the same text': { cid: ['.t { --d: block; display: var(--d) }'], links: ['.t { --d: block; display: var(--d) }'] },
+    // the sides are told apart by element: the <style> has the text, so the data: address, of the first link
+    'the text of a linked one': { cid: ['.t { --d: none }'], links: ['.t { --d: none }', '.t { --d: block; display: var(--d) }'] },
   };
   const read = {
     'a color': { cid: ['.t { --d: red }'], links: ['.t { --d: blue; --x: var(--d); color: var(--x) }'] },
     'one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'] },
     'a style attribute and one side': { cid: ['.t { --e: red }'], links: ['.t { --d: block; display: var(--d) }'], attr: '--d: none' },
     'a style query around a color': { cid: ['article { --d: a }'], links: ['article { --d: b } @container style(--d: a) { .t { color: red } }'] },
+    // one value on both sides, which order cannot change
+    'the same text': { cid: ['.t { --d: block; display: var(--d) }'], links: ['.t { --d: block; display: var(--d) }'] },
+    'the same value, written otherwise': { cid: ['.t{--d:block}'], links: ['.t { --d:  block !important; display: var(--d) }'] },
     // its descriptors set nothing that hides text
     '@position-try': { cid: ['.t { --d: block; position-try-fallbacks: --p }'], links: ['@position-try --p { top: anchor(bottom); margin: var(--d) } .t { --d: 1px }'] },
   };

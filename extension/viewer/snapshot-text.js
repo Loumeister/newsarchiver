@@ -287,14 +287,15 @@ const CUSTOM_NAME = /--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-f]{1,6}[ \t\n\r\f]?|\\[^\n\
 
 /**
  * Why a value that decides whether text shows can come from more than one tie, in the page laid out in `doc`, or
- * undefined: a custom property that both a cid: stylesheet and another stylesheet set, in a rule at any depth, and that
- * a property in HIDING uses, in a stylesheet or a style attribute: in its value, through custom properties that it uses
- * in turn, or in a @container query around it. One tie decides the custom property and another the property that uses
- * it, and each reading of readSnapshotText can get one of them wrong. A custom function (@function) is not analysed.
+ * undefined: a custom property that both a cid: stylesheet and another stylesheet set, in rules at any depth, to more
+ * than one value between them, and that a property in HIDING uses, in a stylesheet or a style attribute: in its value,
+ * through custom properties that it uses in turn, or in a @container query around it. One tie decides the custom
+ * property and another the property that uses it, and each reading of readSnapshotText can get one of them wrong; with
+ * one value, order cannot change it. A custom function (@function) is not analysed.
  * @param {Set<Element>} cid as for sharedLayer
  */
 function sharedProperty(doc, cid) {
-  const win = doc.defaultView, sides = [new Set(), new Set()], uses = new Map(), used = new Set();
+  const win = doc.defaultView, sides = [new Set(), new Set()], values = new Map(), uses = new Map(), used = new Set();
   let fn;
   const probe = doc.createElement('i').style;
   // Chrome gives a declared name without escapes and a used one as written, so Chrome takes the escapes out of the latter.
@@ -307,9 +308,13 @@ function sharedProperty(doc, cid) {
   const scan = (style, side, context) => {
     for (const name of style) {
       if (typeof name !== 'string' || !name.startsWith('--')) continue; // the descriptors of @position-try give none
-      side?.add(name);
+      const value = style.getPropertyValue(name); // as the CSSOM serializes it, without !important
+      if (side) {
+        side.add(name);
+        values.set(name, (values.get(name) ?? new Set()).add(value));
+      }
       if (!uses.has(name)) uses.set(name, []);
-      uses.get(name).push(...names(style.getPropertyValue(name)), ...context);
+      uses.get(name).push(...names(value), ...context);
     }
     for (const property of HIDING) {
       const value = style.getPropertyValue(property);
@@ -328,7 +333,7 @@ function sharedProperty(doc, cid) {
   for (const element of doc.querySelectorAll('[style]')) scan(element.style, null, []);
   if (fn) return `its stylesheets define the custom function ${fn}, whose result can depend on it and is not checked`;
   for (const name of used) uses.get(name)?.forEach(n => used.add(n)); // a Set's loop also visits what it adds
-  const property = [...used].find(name => sides[0].has(name) && sides[1].has(name));
+  const property = [...used].find(name => sides[0].has(name) && sides[1].has(name) && values.get(name).size > 1);
   if (property) return `the value of the custom property ${property}, which both they and its linked stylesheets set and which decides whether text shows, depends on it`;
 }
 
@@ -364,10 +369,10 @@ export async function readSnapshotText(bytes, host) {
   // or content-visibility on the element or an ancestor, and the nearest visibility) is therefore hidden in at least one
   // reading when each of those values comes from one declaration. Refused because one can come from more: a cascade
   // layer that both declare, which is ordered by where it is first declared (sharedLayer), a custom property that both
-  // set and one of those values uses, and a custom function (sharedProperty). Not checked: a visibility that inherit or
-  // another keyword takes from the parent, a value that revert-layer takes from a lower layer, a rule in a @container
-  // query on the size of an element (which other declarations decide), and @keyframes, @font-face and other rules whose
-  // last definition wins.
+  // set to different values and one of those values uses, and a custom function (sharedProperty). Not checked: a
+  // visibility that inherit or another keyword takes from the parent, a value that revert-layer takes from a lower
+  // layer, a rule in a @container query on the size of an element (which other declarations decide), and @keyframes,
+  // @font-face and other rules whose last definition wins.
   const refuse = cause => {
     throw new Error(`Chrome's file does not keep where the page's <style> elements were, and ${cause}, so it is not read (text it hides could show)`);
   };
