@@ -1367,6 +1367,7 @@ test('a page whose hidden text depends on a custom property that its <style>s an
   page = await compareFiles({ earlier: [animated.filename], later: [animated.filename] });
   await settledOrError(page);
   expect(await page.content()).not.toContain('ORDERED');
+  expect(await page.locator('#frame-earlier iframe, #frame-later iframe').count()).toBe(0);
   expect(await page.innerText('#slot-earlier .error')).toBe(`${path.basename(animated.filename)}: Chrome's file does not keep where the page's <style> elements were, and the value of the custom property --a, which both they and its linked stylesheets set and which decides whether text shows, depends on it, so it is not read (text it hides could show)`);
   await page.close();
 
@@ -1409,6 +1410,7 @@ test('a custom property both sides set to different values is refused when what 
     imported: { cid: ['@import url(i.css);'], links: ['.t { content-visibility: var(--d) }', '.t { --d: visible }'], parts: { 'http://127.0.0.1:1/i.css': '.t { --d: hidden }' } },
     escaped: { cid: ['.t { --d: 1 }'], links: ['.t { --d: 0; opacity: var(--\\64) }'] },
     'animation-name': { cid: ['.t { --d: none }'], links: ['.t { --d: hide; animation-name: var(--d) } @keyframes hide { to { opacity: 0 } }'] },
+    'animation-fill-mode': { cid: ['.t { --d: forwards; animation: none }'], links: ['.t { --d: none }', '.t { animation-name: hide; animation-duration: 0s; animation-fill-mode: var(--d) } @keyframes hide { to { opacity: 0 } }'] },
     all: { cid: ['.t { --d: initial }'], links: ['.t { --d: unset; all: var(--d) }'] },
     'if()': { cid: ['.t { --d: a }'], links: ['.t { --d: b; display: if(style(--d: a): none; else: block) }'] },
     // a registration is a value too: the <style>s register block and the link none, with the link between them
