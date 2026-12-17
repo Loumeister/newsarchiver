@@ -131,5 +131,5 @@ This extension:
 | `downloads` | Save snapshots and exported files into Downloads/newsarchive |
 | `downloads.open` | The popup's **Open** button and the **Open** buttons of the diff page |
 | `offscreen` | A hidden helper page that hands the saved file to Chrome as a `blob:` URL, so its content is not kept in the download history |
-| `storage` | Remove settings of older versions; keep the progress of the legacy export |
+| `storage` | Remember the timestamp choice; keep the progress of the legacy export; remove settings of older versions |
 | `<all_urls>` | Page access for saving, reading the article text, and Reader Mode |
