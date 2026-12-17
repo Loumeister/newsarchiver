@@ -1,7 +1,7 @@
 /**
  * Background service worker for newsarchive Chrome extension.
  * "Save snapshot" stores Chrome's own MHTML capture of the tab as a download;
- * the rest is the ad-block layer and the legacy export.
+ * the rest is the legacy export.
  */
 
 import { sanitizeFilename, saveFile } from './lib/files.js';
@@ -29,143 +29,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 });
 
-// ── Ad / tracker blocking layer ───────────────────────────────────────────
+// ── Leftovers of older versions ───────────────────────────────────────────
 //
-// The static "adblock" ruleset (adblock/network_rules.json) drops ad and
-// tracker requests at the network level. The MAIN/ISOLATED content scripts
-// (adblock/scriptlets.js, adblock/cosmetic.js) defuse ad SDKs and hide ad
-// containers. This block keeps the network ruleset in sync with the user's
-// settings stored in chrome.storage.local:
-//   - adBlockEnabled  (bool, default true)  → enable/disable the whole layer
-//   - adBlockAllowlist (string[] of hosts)  → don't block on these sites
-
-const ADBLOCK_RULESET_ID = 'adblock';
-// Dynamic rule that allowlists requests initiated from user-chosen hosts.
-// Uses a high, reserved id to avoid collisions in the dynamic-rule namespace.
-const ADBLOCK_ALLOWLIST_RULE_ID = 9001;
-// Id for the dynamically-registered MAIN-world scriptlet content script.
-const ADBLOCK_SCRIPTLET_ID = 'newsarchive-adblock-scriptlets';
-
-const ADBLOCK_RESOURCE_TYPES = [
-  'sub_frame', 'script', 'image', 'xmlhttprequest', 'ping',
-  'media', 'websocket', 'font', 'object', 'other',
-];
-
-/** Normalise a list of host entries to lowercase, www-stripped domains. */
-function normalizeDomains(list) {
-  return (Array.isArray(list) ? list : [])
-    .map(d => String(d).trim().toLowerCase().replace(/^www\./, ''))
-    .filter(Boolean);
-}
-
-/** Read ad-block settings with defaults (blocking on by default). */
-async function getAdBlockSettings() {
-  return new Promise(resolve => {
-    chrome.storage.local.get({ adBlockEnabled: true, adBlockAllowlist: [] }, resolve);
-  });
-}
-
-/** Enable or disable the static network ruleset to match adBlockEnabled. */
-async function syncAdBlockRuleset(enabled) {
-  try {
-    await chrome.declarativeNetRequest.updateEnabledRulesets(
-      enabled
-        ? { enableRulesetIds: [ADBLOCK_RULESET_ID], disableRulesetIds: [] }
-        : { enableRulesetIds: [], disableRulesetIds: [ADBLOCK_RULESET_ID] }
-    );
-  } catch (err) {
-    console.warn('[adblock] Could not toggle ruleset:', err.message);
-  }
-}
-
-/**
- * Rebuild the dynamic allow rule so requests initiated from allowlisted hosts
- * skip the block rules. Higher priority than the static block rules (1).
- */
-async function syncAdBlockAllowlist(allowlist) {
-  const domains = normalizeDomains(allowlist);
-
-  const addRules = domains.length
-    ? [{
-        id: ADBLOCK_ALLOWLIST_RULE_ID,
-        priority: 2,
-        action: { type: 'allow' },
-        condition: {
-          initiatorDomains: domains,
-          resourceTypes: ADBLOCK_RESOURCE_TYPES,
-        },
-      }]
-    : [];
-
-  try {
-    await chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: [ADBLOCK_ALLOWLIST_RULE_ID],
-      addRules,
-    });
-  } catch (err) {
-    console.warn('[adblock] Could not sync allowlist rule:', err.message);
-  }
-}
-
-/**
- * Register (or unregister) the MAIN-world scriptlet so the global toggle and
- * the per-site allowlist actually govern it. Registering dynamically — instead
- * of declaring it statically in the manifest — lets us drop it entirely when
- * blocking is off and exclude allowlisted hosts via `excludeMatches`, while
- * still injecting at document_start (before the page's own scripts run).
- */
-async function syncAdBlockScriptlet(enabled, allowlist) {
-  // Always clear any prior registration first so this is idempotent regardless
-  // of which trigger (install / startup / settings change) called us.
-  try {
-    await chrome.scripting.unregisterContentScripts({ ids: [ADBLOCK_SCRIPTLET_ID] });
-  } catch { /* nothing registered yet */ }
-
-  if (!enabled) return;
-
-  const excludeMatches = normalizeDomains(allowlist)
-    .flatMap(d => [`*://${d}/*`, `*://*.${d}/*`]);
-
-  try {
-    await chrome.scripting.registerContentScripts([{
-      id: ADBLOCK_SCRIPTLET_ID,
-      js: ['adblock/scriptlets.js'],
-      matches: ['http://*/*', 'https://*/*'],
-      excludeMatches,
-      runAt: 'document_start',
-      allFrames: true,
-      world: 'MAIN',
-      persistAcrossSessions: false,
-    }]);
-  } catch (err) {
-    console.warn('[adblock] Could not register MAIN scriptlet:', err.message);
-  }
-}
-
-/** Reconcile the whole ad-block layer (network + scriptlet) with settings. */
-async function reconcileAdBlock() {
-  const { adBlockEnabled, adBlockAllowlist } = await getAdBlockSettings();
-  const allowlist = normalizeDomains(adBlockAllowlist);
-  await syncAdBlockRuleset(adBlockEnabled);
-  await syncAdBlockAllowlist(adBlockEnabled ? allowlist : []);
-  await syncAdBlockScriptlet(adBlockEnabled, allowlist);
-}
-
-// Reconcile on install/update and on browser startup.
-chrome.runtime.onInstalled.addListener(() => {
-  reconcileAdBlock();
-  // Dynamic rule 1 was the removed Googlebot header override; drop one a crash may have left behind.
-  chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1] }).catch(() => {});
-});
-chrome.runtime.onStartup.addListener(() => { reconcileAdBlock(); });
-
-// React to settings changes written by the options page.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local') return;
-  if ('adBlockEnabled' in changes || 'adBlockAllowlist' in changes) {
-    reconcileAdBlock();
-  }
-});
+// Removed ad blocker and bypass settings. Registered content scripts and stored
+// settings outlive an update, so drop them once; each removal is independent and
+// tolerates absence. A leftover dynamic allow rule (9001) cannot be removed without
+// the declarativeNetRequest permission, and needs no removal: an allow rule only
+// overrides rules of its own extension, and this one has none left.
+chrome.runtime.onInstalled.addListener(() => Promise.allSettled([
+  chrome.scripting.unregisterContentScripts({ ids: ['newsarchive-adblock-scriptlets'] }),
+  chrome.storage.local.remove(['adBlockEnabled', 'adBlockAllowlist']),
+  chrome.storage.sync.remove(['autoBypass', 'customRules', 'openInNewTab']),
+]));
 
 // ── Save snapshot (MHTML) ─────────────────────────────────────────────────
 

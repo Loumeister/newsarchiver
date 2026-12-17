@@ -7,12 +7,6 @@ const statusEl        = document.getElementById('status');
 const textChangeEl    = document.getElementById('text-change');
 const snapshotList    = document.getElementById('snapshot-list');
 
-// Open options page
-document.getElementById('options-link').addEventListener('click', (e) => {
-  e.preventDefault();
-  chrome.runtime.openOptionsPage();
-});
-
 // ── archive.is lookup: only on click; the address goes to a third party ──
 document.getElementById('archive-is-link').addEventListener('click', async (e) => {
   e.preventDefault();

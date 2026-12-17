@@ -10,7 +10,6 @@ newsarchive lets you save a copy of any web page (especially news articles) with
 
 It also:
 - Offers a **Reader Mode** that shows the article text in a clean reading layout
-- Blocks known ad and tracker requests while you browse, so pages and saved copies are cleaner
 - Keeps working copies as ordinary files you can back up, move or delete yourself
 
 ---
@@ -155,10 +154,9 @@ Earlier versions of the extension stored snapshots inside the browser. If you ha
 2. The files are written to `Downloads/newsarchive/legacy/`: one `.html` file and one screenshot per snapshot, the downloaded images and other files, and an `index.json` listing everything
 3. If some files fail, the popup lists them. Click **"Export all"** again to finish; it does not create copies. Nothing is deleted from the extension
 
-### Accessing Settings
+### Ads in saved copies
 
-1. Open the popup and click the **"Settings"** link at the bottom
-2. **"Block ads & trackers"** is on by default. Add websites to the **allowlist** (one per line) to turn blocking off there.
+The extension has no ad blocker of its own. For ad-free copies, install [uBlock Origin Lite](https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh); a copy then shows the page as that extension filtered it.
 
 ---
 
