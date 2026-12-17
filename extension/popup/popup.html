@@ -35,6 +35,21 @@
       <button id="legacy-export" class="btn btn-outline">Export all</button>
       <div id="legacy-result" class="status"></div>
     </div>
+
+    <div class="texts">
+      <p id="texts-text" tabindex="-1"></p>
+      <button id="texts-clear" class="btn btn-outline" hidden>Clear</button>
+      <span id="texts-confirm" role="group" aria-labelledby="texts-question" hidden>
+        <span id="texts-question">Delete the stored article texts? Snapshots are not touched.</span>
+        <button id="texts-yes" class="btn btn-sm">Yes, delete</button>
+        <button id="texts-no" class="btn btn-sm">Cancel</button>
+      </span>
+      <div id="texts-result" class="status" role="status"></div>
+    </div>
+
+    <div class="footer">
+      <a href="../viewer/compare.html" target="_blank" id="compare-link">Compare two snapshot files</a>
+    </div>
   </div>
   <script src="popup.js" type="module"></script>
 </body>

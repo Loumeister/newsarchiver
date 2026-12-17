@@ -2,6 +2,8 @@
 
 Issue #25. Status: **accepted** by the owner on 2026-12-11 (decision recorded in Loumeister/gumpserve-capabilities#56): option A below (browser MHTML in the extension; remove the server and the bypass paths, after a lossless export of existing snapshots; merge when CI and an independent review are enforced). Measured 2026-12-11 on `main` 15e83a6.
 
+This record is history. It describes the code as it was on 15e83a6. The server (`src/`), its tests, the custom capture pipeline and the automatic Googlebot, Google Cache and archive.is paths it describes have since been removed. For current behaviour, read `README.md` and `extension/README.md`.
+
 ## How it was measured
 
 Corpus: four local fixtures (external CSS with `@font-face`, `@import` and a CSS background; `srcset` and `<picture>`; native, `data-src` and IntersectionObserver lazy loading; content fetched by JavaScript after load; a 302 redirect; an inline `onerror` handler and a `<script>` that only mark the page when they run at replay time) and three public pages (Wikipedia "Web archiving", MDN `<picture>`, a NOS article).

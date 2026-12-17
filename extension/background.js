@@ -8,7 +8,7 @@ import { sanitizeFilename, saveFile } from './lib/files.js';
 import { buildRecord } from './lib/record.js';
 import { requestTimestamp } from './lib/timestamp.js';
 import { exportLegacy } from './lib/legacy-export.js';
-import { urlKey, normalizeParagraphs, textHash, diffParagraphs } from './lib/textdiff.js';
+import { urlKey, comparedText, textHash, diffTexts } from './lib/textdiff.js';
 import { getText, putText } from './lib/storage.js';
 
 // Listen for messages from the popup
@@ -104,9 +104,13 @@ const ARTICLE_FILES = ['vendor/readability/Readability-readerable.js', 'vendor/r
 async function extractText(tabId) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ARTICLE_FILES });
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => articleText(document) });
+    // A failure inside the page is returned, not thrown, so its reason reaches the popup.
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => { try { return { article: articleText(document) }; } catch (e) { return { error: e.message || String(e) }; } },
+    });
     if (result === undefined) throw new Error('the page text could not be read');
-    return { article: result };
+    return result;
   } catch (err) {
     return { error: err.message };
   }
@@ -122,17 +126,15 @@ async function extractText(tabId) {
 async function compareText({ article, error }, url, saved) {
   try {
     if (error) throw new Error(error);
-    // The title and the page's own h1 (when it differs) come first: Readability leaves out the h1 that resembles the title.
-    const body = article && normalizeParagraphs(article.paragraphs);
-    const paragraphs = article && [...new Set(normalizeParagraphs([article.title || '', article.headline || '']))].filter(h => !body.includes(h)).concat(body);
-    if (!paragraphs || !paragraphs.length) return { status: 'not-tracked' };
+    const paragraphs = comparedText(article);
+    if (!paragraphs) return { status: 'not-tracked' };
     const key = urlKey(url);
     const previous = (await getText(key))?.current;
     const current = { ...saved, title: article.title, headline: article.headline, byline: article.byline, paragraphs, sha256: await textHash(paragraphs) };
     await putText({ key, current, previous });
     if (!previous) return { status: 'first', key };
     if (previous.sha256 === current.sha256) return { status: 'unchanged', key, since: previous.savedAt };
-    const { paragraphs: n, added, removed, numbers, differentView } = diffParagraphs(previous.paragraphs, paragraphs);
+    const { paragraphs: n, added, removed, numbers, differentView } = diffTexts(previous, current);
     return { status: 'changed', key, since: previous.savedAt, paragraphs: n, added, removed, numbers, differentView };
   } catch (err) {
     return { status: 'unavailable', reason: err.message };

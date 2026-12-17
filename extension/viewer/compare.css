@@ -1,0 +1,10 @@
+#slots { display: flex; gap: 16px; flex-wrap: wrap; }
+.slot { flex: 1 1 300px; border: 1px solid #30363d; border-radius: 6px; padding: 8px 12px; min-width: 0; }
+.slot h2 { font-size: 15px; margin: 0 0 6px; }
+.slot label { display: block; font-size: 13px; margin: 4px 0; }
+.info { font-size: 13px; margin-top: 8px; color: #8b949e; overflow-wrap: anywhere; }
+.info div { margin: 2px 0; }
+.info .error { color: #ff7b72; }
+#warnings div { color: #d29922; font-size: 13px; margin: 4px 0; }
+#message { margin-top: 12px; }
+.frame-host { position: absolute; left: -2000px; top: 0; width: 1280px; height: 720px; overflow: hidden; }
