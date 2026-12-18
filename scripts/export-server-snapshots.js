@@ -77,7 +77,8 @@ function exportSnapshot(id, dataDir, outDir) {
     // The server's toolbar linked to its screenshot route; point it at the exported file.
     html = html.split(`href="/snap/${id}/screenshot"`).join(`href="${encodeURIComponent(entry.screenshot)}"`);
   }
-  fs.writeFileSync(path.join(outDir, `${base}.html`), html);
+  // The BOM makes a browser read the file as UTF-8 even where the page still declares another charset.
+  fs.writeFileSync(path.join(outDir, `${base}.html`), '\ufeff' + html);
   return { entry, warning };
 }
 

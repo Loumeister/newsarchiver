@@ -125,3 +125,13 @@ test('sanitizeTitle keeps names short without splitting a character', () => {
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(150);
   expect(long).toBe('abc' + '😀'.repeat(36));
 });
+
+test('writes each html as UTF-8 with a byte order mark, overriding a declared charset', () => {
+  const dir = path.join(data, 'snapshots', 'ffffff');
+  fs.writeFileSync(path.join(dir, 'index.html'), '<html><head><meta charset="windows-1252"><base href="/snap/ffffff/"></head><body>Über 日本語</body></html>');
+  const out = path.join(tmp, 'out');
+  expect(run(data, out).status).toBe(0);
+  const bytes = fs.readFileSync(path.join(out, 'ffffff.html'));
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  expect(bytes.toString('utf8')).toContain('Über 日本語');
+});
