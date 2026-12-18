@@ -3,3 +3,4 @@ data/snapshots/
 data/assets/
 .env
 cookies.json
+data/export/
