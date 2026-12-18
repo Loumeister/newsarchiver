@@ -67,6 +67,18 @@ const paras = (...words) => words.map(w => `<p>${sentence(w)}</p>`).join('');
 const h1Page = h1 => page18('<title>Harbour board approves the new pier budget</title><meta property="og:title" content="Harbour board approves the new pier budget">',
   `<article><h1>${h1}</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`);
 
+// A masthead h1 before the headline and an og:title that keeps the first headline; the headline is an h2 in a <header>
+// outside the article, an h2 in the article, or a second h1 in the article. `hidden` adds, before the headline, a hidden
+// h2 and h1 that equal the og:title, and inside it a part the page hides.
+const MASTHEAD_TITLE = 'Harbour board approves the new pier budget';
+const mastheadPage = (layout, headline) => page18(`<title>${headline}</title><meta property="og:title" content="${MASTHEAD_TITLE}"><style>.gone { display: none } .faded { opacity: 0 }</style>`,
+  `<header><h1 class="logo">The Harbour Times</h1></header>${{
+    header: `<main><header><h2>${headline}</h2></header><article>${EDITS.map(p => `<p>${p}</p>`).join('')}</article></main>`,
+    h2: `<article><h2>${headline}</h2>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`,
+    h1: `<article><h1>${headline}</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`,
+    hidden: `<h2 class="gone">${MASTHEAD_TITLE}</h2><article><h1 class="faded">${MASTHEAD_TITLE}</h1><h2>${headline}<span class="faded"> HIDDENWORD</span></h2>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`,
+  }[layout]}`);
+
 // An article page whose paragraphs `.gone` (external stylesheet), `.inl` (a <style> element) and a style attribute hide.
 const cmpPage = paragraphs => page18('<title>Harbour board approves the new pier budget</title><link rel="stylesheet" href="/css/cmp.css"><style>.inl { display: none }</style>',
   `<article><h1>Harbour board approves the new pier budget</h1>${paragraphs.map(p => `<p class="imported">${p}</p>`).join('')}
@@ -155,6 +167,8 @@ const routes = {
     `<article><h1><span style="display:block">Harbour board</span>approves<span style="display:block">the new pier budget</span></h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // The h1 first equals the title, then only the h1 is edited.
   '/h1match': ['text/html', h1Page('Harbour board approves the new pier budget')],
+  // A masthead h1 and a stale og:title, one route per layout (mastheadPage).
+  ...Object.fromEntries(['header', 'h2', 'h1', 'hidden', 'rewrite'].map(l => [`/masthead-${l}`, ['text/html', mastheadPage(l === 'rewrite' ? 'header' : l, MASTHEAD_TITLE)]])),
   '/case': ['text/html', page18('<title>Harbour Board Approves The New Pier Budget</title>',
     `<article><h1>Harbour board approves the new pier budget</h1>${EDITS.map(p => `<p>${p}</p>`).join('')}</article>`)],
   // As /case with a line break in the h1, which Readability then keeps in the article with its lines run together.
@@ -1067,6 +1081,33 @@ test('an edit to only the h1, after it first equalled the title, is a word diff 
   expect(await page.locator('#rows .para').count()).toBe(1);
   expect(await page.locator('#rows .headline').innerText()).toBe('Harbour board approves the new pier budget');
   await page.close();
+});
+
+for (const layout of ['header', 'h2', 'h1', 'hidden']) {
+  test(`behind a masthead h1 and a stale og:title, a one-word edit of the headline (${layout}) is a word diff of the headline`, async () => {
+    const first = await archive(`${base}/masthead-${layout}`);
+    expect(first.textChange.status).toBe('first');
+    routes[`/masthead-${layout}`][1] = mastheadPage(layout, 'Harbour board rejects the new pier budget');
+    const response = await archive(`${base}/masthead-${layout}`);
+    expect(response.textChange).toMatchObject({ status: 'changed', paragraphs: 1, added: 1, removed: 1 });
+
+    const { current, previous } = await storedRow(response.textChange.key);
+    expect([previous.headline, current.headline]).toEqual([MASTHEAD_TITLE, 'Harbour board rejects the new pier budget']); // no hidden heading, no hidden part
+    const page = await context.newPage();
+    await page.goto(diffUrl(response.textChange.key));
+    await page.waitForSelector('#rows .para.changed');
+    expect(await page.locator('#rows del').allTextContents()).toEqual(['approves']);
+    expect(await page.locator('#rows ins').allTextContents()).toEqual(['rejects']);
+    expect(await page.locator('#rows .para').count()).toBe(1);
+    await page.close();
+  });
+}
+
+test('behind a masthead h1 and a stale og:title, a headline outside the article rewritten in full is changed', async () => {
+  const first = await archive(`${base}/masthead-rewrite`);
+  expect(first.textChange.status).toBe('first');
+  routes['/masthead-rewrite'][1] = mastheadPage('header', 'Ferry service resumes next spring'); // no word shared with the og:title
+  expect((await archive(`${base}/masthead-rewrite`)).textChange.status).toBe('changed');
 });
 
 /** The stored text row of an address (from the extension's own storage). */
